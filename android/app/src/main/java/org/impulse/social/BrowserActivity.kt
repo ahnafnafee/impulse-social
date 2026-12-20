@@ -1,7 +1,8 @@
 package org.impulse.social
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.drawable.ColorDrawable
 import android.content.Intent
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -112,13 +113,18 @@ class BrowserActivity : Activity() {
     private lateinit var clock: TextView
     private lateinit var notice: TextView
     private lateinit var site: Site
-    private val profiles by lazy { getSharedPreferences("profiles", MODE_PRIVATE) }
+    private lateinit var profiles: SiteProfiles
+    private var dialog: Dialog? = null
     private var profile = 1
     private var isolated = false
     private lateinit var profileButton: TextView
     private var start = 0L
     private var limit = 0L
-    private val ink = Color.rgb(15, 57, 47)
+    private var colors = JSONObject()
+    private fun tone(role: String, fallback: Int) = colors.optInt(role, fallback) or Color.BLACK
+    private val ink get() = tone("ink", 0x123930)
+    private val accent get() = tone("accent", 0x006b50)
+    private val dark get() = colors.optBoolean("dark")
     private val font by lazy { BrowserRuntime.assets(this).font }
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     private fun elapsed() = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0) / 1000
@@ -151,7 +157,9 @@ class BrowserActivity : Activity() {
             return
         }
         site = sites[selected]
-        profile = profiles.getInt(site.name, 1)
+        profiles = SiteProfiles(getSharedPreferences("profiles", MODE_PRIVATE), site)
+        profile = profiles.selected
+        colors = session.optJSONObject("palette") ?: JSONObject()
         start = state?.getLong("start") ?: SystemClock.elapsedRealtime()
         limit = session.optLong("minutes", 0).coerceIn(0L, 180L) * 60
         val options = session.optJSONObject("options") ?: JSONObject()
@@ -177,18 +185,28 @@ class BrowserActivity : Activity() {
         options.put("site", site.name).put("home", landing)
         val filters = SessionFilters(options.optBoolean("paused"), options.optBoolean("ads"),
             options.optBoolean("autoplay", true), options.optString("custom"))
-        val script = if (filters.enabled) {
+        val darkPage = when (options.optInt("website_colors")) {
+            1 -> true
+            2 -> false
+            else -> dark
+        }
+        val script = if (filters.enabled || darkPage) {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
-            val source = bundle.source
-            """
-                (() => {
-                    if (window !== window.top || window.__impulseInstalled ||
-                        !${org.json.JSONArray(site.origins)}.includes(location.origin)) return;
-                    window.__impulseInstalled = true;
-                    ($source)($options);
-                })()
-            """.trimIndent()
+            buildString {
+                append("(() => { if (window !== window.top || window.__impulseInstalled || !")
+                append(org.json.JSONArray(site.origins))
+                append(".includes(location.origin)) return; window.__impulseInstalled = true;\n")
+                if (filters.enabled) append("(${bundle.source})($options);\n")
+                // Bind the bundled UMD module locally. Never expose an Android bridge,
+                // change page fetch permissions or inject into third-party frames.
+                if (darkPage) {
+                    append("(() => {const exports = {}, module = {exports};\n")
+                    append(bundle.darkReader)
+                    append("\nexports.enable({brightness:100,contrast:100});})();\n")
+                }
+                append("})()")
+            }
         } else ""
         val fixtureFile = filesDir.resolve("fixture.html")
         val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
@@ -197,14 +215,14 @@ class BrowserActivity : Activity() {
         browser = web
         isolated = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
         cookies = if (isolated) {
+            profiles.purgeRemoved()
             WebViewCompat.setProfile(web, site.profileName(profile))
             WebViewCompat.getProfile(web).cookieManager
         } else {
             profile = 1
             CookieManager.getInstance()
         }
-        profileButton.text = profile.toString()
-        profileButton.contentDescription = "Switch ${site.name} profile, currently $profile"
+        updateProfileButton()
         profileButton.isEnabled = true
         web.settings.apply {
             javaScriptEnabled = true
@@ -223,7 +241,7 @@ class BrowserActivity : Activity() {
             }
         }
         web.setDownloadListener { _, _, _, _, _ -> toast("Downloads are off in this browser.") }
-        val early = filters.enabled && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        val early = script.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (early) WebViewCompat.addDocumentStartJavaScript(web, script, site.origins)
         web.webViewClient = object : WebViewClient() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -260,11 +278,11 @@ class BrowserActivity : Activity() {
                     return
                 }
                 titleView.text = Uri.parse(url).host?.removePrefix("www.")
-                if (filters.enabled && !early) view.evaluateJavascript(script, null)
+                if (script.isNotEmpty() && !early) view.evaluateJavascript(script, null)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 if (!site.accepts(url)) return
-                if (filters.enabled && !early) view.evaluateJavascript(script, null)
+                if (script.isNotEmpty() && !early) view.evaluateJavascript(script, null)
                 BrowserRuntime.persist(cookies)
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -275,8 +293,76 @@ class BrowserActivity : Activity() {
             }
         }
         content.addView(web, 0, FrameLayout.LayoutParams(-1, -1))
+        if (darkPage) web.setBackgroundColor(Color.rgb(24, 26, 27))
         val history = state?.takeIf { it.getInt("profile") == profile && it.getBoolean("isolated") == isolated }
         if (fixture != null || history == null || web.restoreState(history) == null) web.loadUrl(landing)
+    }
+
+    private fun updateProfileButton() {
+        val name = profiles.name(profile)
+        profileButton.text = if (!isolated || name == "Profile $profile") profile.toString()
+            else name.substring(0, name.offsetByCodePoints(0, 1)).uppercase(Locale.ROOT)
+        profileButton.contentDescription = "Switch ${site.name} profile, currently $name"
+        profileButton.tooltipText = name
+    }
+
+    private fun panel(
+        title: String, body: View, positive: String,
+        cancel: String = "Cancel", back: () -> Unit = {},
+        remove: (() -> Unit)? = null, accept: () -> Boolean
+    ) {
+        dialog?.dismiss()
+        val sheet = Dialog(this)
+        dialog = sheet
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(tone("surface", 0xffffff))
+            }
+        }
+        box.addView(label(22f).apply {
+            text = title
+            fontVariationSettings = "'wght' 650"
+            setPadding(dp(4), 0, dp(4), dp(18))
+        })
+        box.addView(body, LinearLayout.LayoutParams(-1, -2))
+        val actions = LinearLayout(this).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(0, dp(18), 0, 0)
+        }
+        fun button(name: String, primary: Boolean, click: () -> Unit) = label(15f).apply {
+            text = name
+            gravity = Gravity.CENTER
+            fontVariationSettings = "'wght' 600"
+            setTextColor(if (primary) tone("on_accent", 0xffffff) else accent)
+            isFocusable = true
+            minHeight = dp(48)
+            minWidth = dp(64)
+            setPadding(dp(if (primary) 18 else 10), dp(8), dp(if (primary) 18 else 10), dp(8))
+            val shape = GradientDrawable().apply {
+                cornerRadius = dp(26).toFloat()
+                setColor(if (primary) accent else Color.TRANSPARENT)
+            }
+            background = RippleDrawable(android.content.res.ColorStateList.valueOf(0x33777777), shape, null)
+            setOnClickListener { click() }
+        }
+        if (remove != null) {
+            box.addView(button("Remove profile", false) { sheet.dismiss(); remove() })
+        }
+        actions.addView(button(cancel, false) { sheet.dismiss(); back() })
+        actions.addView(button(positive, true) { if (accept()) sheet.dismiss() })
+        box.addView(actions)
+        val scroll = ScrollView(this).apply { addView(box) }
+        sheet.setContentView(scroll)
+        sheet.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        sheet.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        sheet.show()
+        val width = (resources.displayMetrics.widthPixels - dp(40)).coerceAtMost(dp(400))
+        sheet.window?.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+        if (BuildConfig.DEBUG) UiAudit.observe(box, "profile")
     }
 
     private fun chooseProfile() {
@@ -284,23 +370,108 @@ class BrowserActivity : Activity() {
             toast("Update Android System WebView to use separate profiles.")
             return
         }
-        val countKey = "${site.name}.count"
-        val count = profiles.getInt(countKey, 1)
-        fun switchTo(number: Int) {
-            if (number == profile) return
-            profiles.edit().putInt(site.name, number).putInt(countKey, maxOf(count, number)).apply()
-            // Recreate the window so no history, pending requests or dialogs cross accounts.
-            recreate()
-        }
-        AlertDialog.Builder(this)
-            .setTitle("${site.name} profiles")
-            .setSingleChoiceItems(Array(count) { "Profile ${it + 1}" }, profile - 1) { dialog, index ->
-                dialog.dismiss()
-                switchTo(index + 1)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (id in profiles.ids) {
+            val name = profiles.name(id)
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(2), dp(12), dp(2))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(if (id == profile) tone("highlight", 0xc2f1d9) else tone("surface", 0xffffff))
+                }
             }
-            .setPositiveButton("Add profile") { _, _ -> switchTo(count + 1) }
-            .setNegativeButton("Cancel", null)
-            .show()
+            row.addView(label(16f).apply {
+                text = name
+                if (id == profile) {
+                    val check = getDrawable(R.drawable.lucide_check)!!.mutate()
+                    check.setTint(ink)
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(check, null, null, null)
+                    compoundDrawablePadding = dp(8)
+                }
+                contentDescription = if (id == profile) "$name, current profile" else "Switch to $name"
+                minHeight = dp(52)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(6), 0)
+                isFocusable = true
+                setOnClickListener {
+                    dialog?.dismiss()
+                    if (id != profile) {
+                        profiles.select(id)
+                        recreate()
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(icon("Edit $name", R.drawable.lucide_pencil) { editProfile(id) })
+            list.addView(row)
+        }
+        panel("${site.name} profiles", list, "Add profile", cancel = "Done") {
+            editProfile(profiles.next)
+            true
+        }
+    }
+
+    private fun editProfile(id: Int) {
+        val adding = id == profiles.next
+        val input = EditText(this).apply {
+            typeface = font
+            hint = "Profile name"
+            contentDescription = "Profile name"
+            setSingleLine()
+            filters = arrayOf(android.text.InputFilter.LengthFilter(32))
+            setText(profiles.name(id))
+            selectAll()
+            setTextColor(ink)
+            setHintTextColor(tone("secondary", 0x406056))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(tone("soft", 0xe3efe7))
+                setStroke(dp(1), accent)
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(14f).apply {
+                text = "${site.name} profile name"
+                setTextColor(accent)
+                setPadding(dp(4), 0, 0, dp(8))
+            })
+            addView(input, LinearLayout.LayoutParams(-1, -2))
+        }
+        panel(if (adding) "Add profile" else "Edit profile", body, "Save",
+            back = ::chooseProfile,
+            remove = if (adding || profiles.ids.size < 2) null else ({ confirmRemoval(id) })) {
+            val name = input.text.toString().trim()
+            when {
+                name.isBlank() -> input.error = "Enter a name"
+                profiles.ids.any { it != id && profiles.name(it).equals(name, true) } ->
+                    input.error = "Choose a different name"
+                else -> {
+                    profiles.save(id, name)
+                    if (adding) recreate() else {
+                        updateProfileButton()
+                        chooseProfile()
+                    }
+                    return@panel true
+                }
+            }
+            false
+        }
+    }
+
+    private fun confirmRemoval(id: Int) {
+        val message = label(16f).apply {
+            text = "This removes the local ${site.name} sign-in, cookies and site data for this profile. Your online account stays intact. Cleanup may finish the next time Impulse starts."
+        }
+        panel("Remove ${profiles.name(id)}?", message, "Remove", back = ::chooseProfile) {
+            profiles.remove(id)
+            if (id == profile) recreate() else {
+                profiles.purgeRemoved()
+                chooseProfile()
+            }
+            true
+        }
     }
 
     private fun label(size: Float) = TextView(this).apply {
@@ -310,10 +481,10 @@ class BrowserActivity : Activity() {
     }
 
     private fun buildLayout() {
-        val mint = Color.rgb(225, 243, 234)
+        val mint = tone("soft", 0xe3efe7)
         window.statusBarColor = mint
         window.navigationBarColor = mint
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+        window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
             View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val root = LinearLayout(this).apply {
@@ -335,13 +506,13 @@ class BrowserActivity : Activity() {
         }
         clock = label(12f).apply {
             includeFontPadding = false
-            setTextColor(Color.rgb(66, 96, 85))
+            setTextColor(tone("secondary", 0x406056))
             fontFeatureSettings = "tnum"
         }
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(8), dp(4))
-            addView(icon("Back") { previous() })
+            addView(icon("Back", R.drawable.lucide_arrow_left) { previous() })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPaddingRelative(dp(4), 0, dp(4), 0)
@@ -355,22 +526,24 @@ class BrowserActivity : Activity() {
                 fontVariationSettings = "'wght' 650"
                 background = InsetDrawable(GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.rgb(198, 229, 217))
+                    setColor(tone("highlight", 0xc2f1d9))
                 }, dp(8))
                 isEnabled = false
                 isFocusable = true
                 setOnClickListener { chooseProfile() }
             }
             addView(profileButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-            addView(icon("Reload") { browser?.reload() })
-            addView(icon("End session") { finish() })
+            addView(icon("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() })
+            addView(icon("End session", R.drawable.lucide_x) { finish() })
         }
         notice = label(15f).apply {
             setPadding(dp(16), dp(12), dp(16), dp(12))
+            setTextColor(Color.BLACK)
             setBackgroundColor(Color.rgb(255, 229, 186))
             visibility = View.GONE
         }
         root.addView(bar)
+        if (BuildConfig.DEBUG) UiAudit.observe(bar, "toolbar")
         root.addView(notice)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList = android.content.res.ColorStateList.valueOf(ink)
@@ -383,46 +556,17 @@ class BrowserActivity : Activity() {
         setContentView(root)
     }
 
-    private fun icon(name: String, action: () -> Unit): View {
-        val close = name == "End session"
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (close) Color.WHITE else ink
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        return object : View(this) {
-            override fun onDraw(canvas: Canvas) {
-                canvas.save()
-                canvas.scale(width / 48f, height / 48f)
-                with(canvas) {
-                    when (name) {
-                        "Back" -> {
-                            drawLine(15f,24f,33f,24f,paint)
-                            drawLine(15f,24f,23f,16f,paint)
-                            drawLine(15f,24f,23f,32f,paint)
-                        }
-                        "Reload" -> {
-                            drawArc(15f,15f,33f,33f,12f,306f,false,paint)
-                            drawLine(31f,12f,31f,18f,paint)
-                            drawLine(31f,18f,25f,18f,paint)
-                        }
-                        else -> {
-                            drawLine(18f,18f,30f,30f,paint)
-                            drawLine(18f,30f,30f,18f,paint)
-                        }
-                    }
-                }
-                canvas.restore()
-            }
-        }.apply {
+    private fun icon(name: String, drawable: Int, action: () -> Unit): View {
+        val close = drawable == R.drawable.lucide_x
+        return ImageButton(this).apply {
+            setImageResource(drawable)
+            setColorFilter(if (close) tone("on_accent", 0xffffff) else ink)
             contentDescription = name
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             val circle = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (close) Color.rgb(0, 105, 81) else Color.TRANSPARENT)
+                setColor(if (close) accent else Color.TRANSPARENT)
             }
             // Keep the full 48 dp touch target around a smaller visible circle.
             background = InsetDrawable(RippleDrawable(
@@ -451,7 +595,7 @@ class BrowserActivity : Activity() {
         state.putLong("start", start)
         state.putInt("profile", profile)
         state.putBoolean("isolated", isolated)
-        if (profiles.getInt(site.name, 1) == profile) browser?.saveState(state)
+        if (::profiles.isInitialized && profiles.selected == profile) browser?.saveState(state)
         super.onSaveInstanceState(state)
     }
 
@@ -490,6 +634,7 @@ class BrowserActivity : Activity() {
 
     override fun onDestroy() {
         if (::clock.isInitialized) clock.removeCallbacks(ticker)
+        dialog?.dismiss()
         disposeBrowser()
         super.onDestroy()
     }

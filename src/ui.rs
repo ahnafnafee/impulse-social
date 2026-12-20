@@ -5,24 +5,7 @@ use rune::{
     tok::motion,
 };
 
-fn ink() -> Color {
-    Color::srgb(0x123930)
-}
-fn pine() -> Color {
-    Color::srgb(0x006b50)
-}
-fn sub() -> Color {
-    Color::srgb(0x47645b)
-}
-fn bg() -> Color {
-    Color::srgb(0xf4f8f4)
-}
-fn mint() -> Color {
-    Color::srgb(0xc2f1d9)
-}
-fn soft() -> Color {
-    Color::srgb(0xe3efe7)
-}
+use crate::theme::*;
 fn sun() -> Color {
     Color::srgb(0xffb634)
 }
@@ -34,6 +17,18 @@ fn space() -> El {
     el().grow(1.)
 }
 fn tap(e: El, k: &str, title: &str) -> El {
+    #[cfg(debug_assertions)]
+    let e = {
+        let key = k.to_owned();
+        let reported = std::cell::Cell::new(false);
+        e.on_layout_any(move |[_, _, w, h], tx| {
+            tx.live_only();
+            let small = w < 47.5 || h < 47.5;
+            if !reported.replace(small) && small {
+                eprintln!("ImpulseUiAudit: {key} touch target {w:.1} x {h:.1} dp");
+            }
+        })
+    };
     e.key(k)
         .role("button")
         .label(title)
@@ -42,6 +37,15 @@ fn tap(e: El, k: &str, title: &str) -> El {
         .hover(ink().alpha(0.07))
         .press_scale(0.97)
 }
+// Lucide 0.468.0, see assets/LUCIDE-LICENSE.txt.
+const HOUSE: &str = "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8 M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+const ACTIVITY: &str = "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2";
+const SETTINGS_2: &str =
+    "M20 7h-9 M14 17H5 M14 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M4 7a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
+const SLIDERS_HORIZONTAL: &str = "M21 4L14 4 M10 4L3 4 M21 12L12 12 M8 12L3 12 M21 20L16 20 M12 20L3 20 M14 2L14 6 M8 10L8 14 M16 18L16 22";
+const ARROW_LEFT: &str = "m12 19-7-7 7-7 M19 12H5";
+const CHEVRON_RIGHT: &str = "m9 18 6-6-6-6";
+const CHECK: &str = "M20 6 9 17l-5-5";
 fn line(d: &str, c: Color) -> El {
     canvas(Shape::new().stroke_svg(d, 2., Round, c).view_box(24., 24.)).size(24., 24.)
 }
@@ -71,7 +75,7 @@ fn garden(size: f32) -> El {
             "M83 50 l0 6 M102 47 l0 6 M88 66 Q98 74 105 62",
             4.,
             Round,
-            ink(),
+            Color::srgb(0x123930),
         )
         .stroke_svg(
             "M75 62 l4 -1 M110 56 l4 -1",
@@ -86,7 +90,7 @@ fn brand() -> El {
         "M12 18 L16 22 L24 14",
         3.,
         Round,
-        Color::WHITE,
+        on_accent(),
     );
     canvas(sh.view_box(36., 36.)).size(34., 34.)
 }
@@ -154,14 +158,14 @@ fn group(i: usize, n: usize) -> El {
         .gap(16.)
         .center_y()
         .corners([a, a, b, b])
-        .fill(Color::WHITE)
+        .fill(surface())
 }
 fn title(t: &str) -> El {
     label(t, 23., 620., ink())
 }
 fn header(s: &State) -> El {
     let head = row().w_full().h(48.).gap(10.).center_y();
-    if matches!(s.page, 3 | 5..=7) {
+    if matches!(s.page, 3 | 5..=10) {
         return head
             .child(
                 tap(
@@ -171,16 +175,26 @@ fn header(s: &State) -> El {
                 )
                 .on_press(|s: &mut State, tx: &mut rune::Tx| {
                     tx.blur();
-                    s.page = if s.page >= 5 { s.previous_page } else { 0 };
+                    s.page = match s.page {
+                        3 => 0,
+                        8 | 10 => 2,
+                        _ => s.previous_page,
+                    };
                 })
-                .child(line("M20 12 H4 M11 5 L4 12 L11 19", ink())),
+                .child(line(ARROW_LEFT, ink())),
             )
-            .child(title(match s.page {
-                5 => "Custom rules",
-                6 => "Muted words",
-                7 => "Advanced filters",
-                _ => "Space settings",
-            }));
+            .child(if s.page == 8 {
+                label(format!("{} filters", SITES[s.selected]), 22., 620., ink())
+            } else {
+                title(match s.page {
+                    5 => "Custom rules",
+                    6 => "Muted words",
+                    7 => "Advanced filters",
+                    9 => "Shown on Home",
+                    10 => "Appearance",
+                    _ => "Space settings",
+                })
+            });
     }
     head.child(brand())
         .child(label(
@@ -246,25 +260,81 @@ fn budget(s: &State, width: f32) -> El {
             ink(),
         ))
 }
+fn visible_spaces(s: &State) -> impl Iterator<Item = usize> + '_ {
+    (0..SITES.len()).filter(|&i| !s.hidden_spaces.contains(SITES[i]))
+}
+
 fn home(s: &State, w: f32) -> El {
-    let rows=(0..SITES.len()).map(|i|{
+    let count = visible_spaces(s).count();
+    let rows = visible_spaces(s).enumerate().map(|(position, i)| {
         let target = destination(s, i);
-        let open=tap(row().h(72.).px(8.).gap(16.).grow(1.).center_y().radius(20.),&format!("site-{i}"),&format!("Open {} to {target}", SITES[i]))
-            .on_press(move|s:&mut State|{s.selected=i;s.start();})
-            .child(logo(i))
-            .child(col().grow(1.).gap(2.).child(label(SITES[i],19.,620.,ink()))
-                .child(label(format!("Opens to {target}"),14.,450.,sub()).w_full().wrap()));
-        let tune=tap(el().size(48.,48.).center().radius(24.).fill(soft()),&format!("tune-{i}"),&format!("{} filters and timer",SITES[i]))
-            .on_press(move|s:&mut State|{s.selected=i;s.page=3;})
-            .child(line("M3 7 H14 M20 7 H21 M3 17 H5 M11 17 H21 M14 7a3 3 0 1 1 6 0a3 3 0 1 1 -6 0 M5 17a3 3 0 1 1 6 0a3 3 0 1 1 -6 0",pine()));
-        group(i,SITES.len()).px(12.).gap(6.).child(open).child(tune)
+        let open = tap(
+            row().h(72.).px(8.).gap(16.).grow(1.).center_y().radius(20.),
+            &format!("site-{i}"),
+            &format!("Open {} to {target}", SITES[i]),
+        )
+        .on_press(move |s: &mut State| {
+            s.selected = i;
+            s.start();
+        })
+        .child(logo(i))
+        .child(
+            col()
+                .grow(1.)
+                .gap(2.)
+                .child(label(SITES[i], 19., 620., ink()))
+                .child(
+                    label(format!("Opens to {target}"), 14., 450., sub())
+                        .w_full()
+                        .wrap(),
+                ),
+        );
+        let tune = tap(
+            el().size(48., 48.).center().radius(24.).fill(soft()),
+            &format!("tune-{i}"),
+            &format!("{} filters and timer", SITES[i]),
+        )
+        .on_press(move |s: &mut State| {
+            s.selected = i;
+            s.page = 3;
+        })
+        .child(line(SLIDERS_HORIZONTAL, pine()));
+        group(position, count)
+            .px(12.)
+            .gap(6.)
+            .child(open)
+            .child(tune)
     });
     col()
         .w_full()
         .gap(18.)
         .child(budget(s, w))
-        .child(title("Your spaces"))
-        .child(col().w_full().gap(4.).children(rows))
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .child(title("Your spaces"))
+                .child(space())
+                .child(
+                    tap(
+                        el().h(48.).px(14.).center().radius(24.).fill(soft()),
+                        "manage-spaces",
+                        "Manage spaces on Home",
+                    )
+                    .on_press(|s: &mut State| {
+                        s.previous_page = 0;
+                        s.page = 9;
+                    })
+                    .child(label("Manage", 15., 600., pine())),
+                ),
+        )
+        .child(if count == 0 {
+            label("Choose Manage to add spaces to Home.", 16., 480., sub())
+                .w_full()
+                .wrap()
+        } else {
+            col().w_full().gap(4.).children(rows)
+        })
 }
 fn segments(values: &[u32], current: u32, goal: bool) -> El {
     row()
@@ -298,7 +368,7 @@ fn segments(values: &[u32], current: u32, goal: bool) -> El {
                 },
                 15.,
                 600.,
-                if on { Color::WHITE } else { ink() },
+                if on { on_accent() } else { ink() },
             ))
         }))
 }
@@ -331,12 +401,7 @@ fn choice(key: String, name: &str, on: bool) -> El {
         &key,
         name,
     )
-    .child(label(
-        name,
-        14.,
-        600.,
-        if on { Color::WHITE } else { ink() },
-    ))
+    .child(label(name, 14., 600., if on { on_accent() } else { ink() }))
 }
 fn landing(s: &State) -> El {
     let i = s.selected;
@@ -368,6 +433,7 @@ fn landing(s: &State) -> El {
 fn preset_options(f: &crate::Options, k: usize) -> crate::Options {
     let mut next = crate::Options::default();
     next.landing = f.landing;
+    next.website_colors = f.website_colors;
     next.muted = f.muted.clone();
     next.custom = f.custom.clone();
     if k == 0 {
@@ -397,7 +463,7 @@ fn detail(page: usize, key: &str, name: &str, count: usize) -> El {
         })
         .child(label(name, 16., 600., ink()).grow(1.).shrink().wrap())
         .child(label(count.to_string(), 16., 600., pine()))
-        .child(line("M9 5 L16 12 L9 19", pine()))
+        .child(line(CHEVRON_RIGHT, pine()))
 }
 fn advanced_group(s: &State, heading: &str, rows: &[(&'static str, &'static str)]) -> El {
     let site = s.selected;
@@ -443,7 +509,7 @@ fn knob(key: String, on: bool) -> El {
                 .motion(motion::SNAPPY)
                 .size(24., 24.)
                 .radius(12.)
-                .fill(if on { Color::WHITE } else { sub() })
+                .fill(if on { on_accent() } else { sub() })
                 .absolute(if on { 24. } else { 4. }, 4.),
         )
 }
@@ -668,6 +734,22 @@ fn filters(s: &State) -> El {
         .child(detail(7, "advanced", "Advanced filters", f.advanced.len()))
         .child(heading("Open to"))
         .child(landing(s));
+    #[cfg(target_os = "android")]
+    let panel = panel.child(heading("Website colors")).child(
+        row().w_full().gap(5.).children(
+            ["Follow app", "Force dark", "Original"]
+                .into_iter()
+                .enumerate()
+                .map(|(mode, name)| {
+                    choice(format!("colors-{mode}"), name, f.website_colors == mode).on_press(
+                        move |s: &mut State| {
+                            s.filters[site].website_colors = mode;
+                            s.save();
+                        },
+                    )
+                }),
+        ),
+    );
     let panel = if site >= 8 {
         panel.child(heading("Chats and media")).child(
             col()
@@ -748,11 +830,7 @@ fn custom(s: &State, pad: f32, keyboard: bool) -> El {
         }else{"Enter one CSS selector per line to hide matching elements."},15.,450.,sub()).w_full().wrap());
     }
     if !s.error.is_empty() {
-        page = page.child(
-            label(&s.error, 14., 550., Color::srgb(0xa62616))
-                .w_full()
-                .wrap(),
-        );
+        page = page.child(label(&s.error, 14., 550., error()).w_full().wrap());
     }
     page.child(
         rune::text_input(
@@ -777,7 +855,7 @@ fn custom(s: &State, pad: f32, keyboard: bool) -> El {
         .shrink()
         .padding(16.)
         .radius(18.)
-        .fill(Color::WHITE)
+        .fill(surface())
         .border(1., pine())
         .on_edit(move |s: &mut State| {
             if muted {
@@ -796,10 +874,143 @@ fn custom(s: &State, pad: f32, keyboard: bool) -> El {
         }),
     )
 }
+fn visibility(s: &State) -> El {
+    col()
+        .w_full()
+        .gap(12.)
+        .child(
+            label(
+                "Hiding a space keeps its sign-ins, filters and activity.",
+                15.,
+                480.,
+                sub(),
+            )
+            .w_full()
+            .wrap(),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(4.)
+                .children(SITES.iter().enumerate().map(|(i, &name)| {
+                    let shown = !s.hidden_spaces.contains(name);
+                    group(i, SITES.len())
+                        .h(64.)
+                        .px(16.)
+                        .gap(12.)
+                        .key(format!("visible-{i}"))
+                        .role("switch")
+                        .checked(shown)
+                        .hit()
+                        .focusable(true)
+                        .label(format!("Show {name} on Home"))
+                        .on_press(move |s: &mut State| {
+                            if !s.hidden_spaces.remove(name) {
+                                s.hidden_spaces.insert(name.to_owned());
+                            }
+                            s.save();
+                        })
+                        .child(logo(i))
+                        .child(label(name, 17., 580., ink()).grow(1.))
+                        .child(knob(format!("show-{i}"), shown))
+                })),
+        )
+}
+
+fn appearance(s: &State, dark: bool) -> El {
+    let mut page = col().w_full().gap(4.);
+    for (i, (theme, name)) in Theme::CHOICES.into_iter().enumerate() {
+        let colors = theme.palette(dark);
+        let selected = s.theme == theme;
+        let swatch = el()
+            .size(38., 38.)
+            .radius(19.)
+            .center()
+            .fill(Color::srgb(colors.background))
+            .border(1., sub())
+            .child(
+                el().size(22., 22.)
+                    .radius(11.)
+                    .fill(Color::srgb(colors.accent)),
+            );
+        let mut option = tap(
+            group(i, Theme::CHOICES.len())
+                .h(64.)
+                .px(14.)
+                .gap(12.)
+                .fill(if selected { mint() } else { surface() }),
+            &format!("theme-{i}"),
+            name,
+        )
+        .role("radio")
+        .checked(selected)
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            s.theme = theme;
+            tx.set_color_scheme(theme.scheme());
+            s.applied_theme = Some(theme);
+            s.save();
+        })
+        .child(swatch)
+        .child(label(name, 16., 580., ink()).grow(1.).shrink().wrap());
+        if selected {
+            option = option.child(line(CHECK, pine()));
+        }
+        page = page.child(option);
+    }
+    page.child(label("Material You uses your system colors on Android 12 and later. Other devices use the light or dark Impulse palette.",14.,480.,sub()).w_full().wrap())
+}
+
+fn filter_summary(s: &State, i: usize) -> String {
+    let f = &s.filters[i];
+    if f.paused {
+        return "Filters paused".into();
+    }
+    let count = [
+        f.ads,
+        f.autoplay,
+        f.stories,
+        f.nav,
+        f.compact,
+        f.gray,
+        i != 8 && f.short,
+        i != 8 && f.feed,
+        i != 8 && f.comments,
+        i != 8 && f.counts,
+    ]
+    .into_iter()
+    .filter(|on| *on)
+    .count()
+        + f.advanced.len()
+        + usize::from(!f.custom.trim().is_empty())
+        + usize::from(!f.muted.trim().is_empty());
+    match count {
+        0 => "No filters enabled".into(),
+        1 => "1 filter enabled".into(),
+        _ => format!("{count} filters enabled"),
+    }
+}
+
 fn settings(s: &State) -> El {
     col()
         .w_full()
-        .gap(18.)
+        .gap(16.)
+        .child(
+            tap(
+                group(0, 1).h(64.).px(16.).gap(8.),
+                "appearance",
+                "Appearance",
+            )
+            .on_press(|s: &mut State| s.page = 10)
+            .child(label("Appearance", 17., 600., ink()).grow(1.))
+            .child(label(s.theme.name(), 14., 500., sub()).shrink().wrap())
+            .child(line(CHEVRON_RIGHT, pine())),
+        )
+        .child(detail(
+            9,
+            "shown",
+            "Shown on Home",
+            visible_spaces(s).count(),
+        ))
         .child(title("Daily goal"))
         .child(segments(&[15, 30, 45, 60], s.goal, true))
         .child(
@@ -813,30 +1024,32 @@ fn settings(s: &State) -> El {
             .wrap(),
         )
         .child(title("Filters by space"))
-        .child(col().w_full().gap(6.).children((0..2).map(|r| {
-            row()
+        .child(
+            col()
                 .w_full()
-                .gap(6.)
-                .children((r * 5..((r + 1) * 5).min(SITES.len())).map(|i| {
+                .gap(4.)
+                .children(SITES.iter().enumerate().map(|(i, &name)| {
+                    let summary = filter_summary(s, i);
                     tap(
-                        el().h(64.)
-                            .grow(1.)
-                            .center()
-                            .radius(22.)
-                            .fill(if i == s.selected {
-                                mint()
-                            } else {
-                                Color::WHITE
-                            }),
+                        group(i, SITES.len()).h(72.).gap(14.).px(16.),
                         &format!("select-{i}"),
-                        SITES[i],
+                        &format!("{name} filters, {summary}"),
                     )
-                    .on_press(move |s: &mut State| s.selected = i)
+                    .on_press(move |s: &mut State| {
+                        s.selected = i;
+                        s.page = 8;
+                    })
                     .child(logo(i))
-                }))
-        })))
-        .child(label(SITES[s.selected], 18., 640., ink()))
-        .child(filters(s))
+                    .child(
+                        col()
+                            .grow(1.)
+                            .gap(2.)
+                            .child(label(name, 18., 610., ink()))
+                            .child(label(summary, 14., 470., sub())),
+                    )
+                    .child(line(CHEVRON_RIGHT, pine()))
+                })),
+        )
 }
 fn session(s: &State) -> El {
     let i = s.selected;
@@ -898,7 +1111,7 @@ fn session_button(s: &State, pad: f32) -> El {
             &name,
         )
         .on_press(move |s: &mut State| if running { s.stop() } else { s.start() })
-        .child(label(name, 18., 620., Color::WHITE)),
+        .child(label(name, 18., 620., on_accent())),
     )
 }
 fn activity(s: &State) -> El {
@@ -973,11 +1186,7 @@ fn activity(s: &State) -> El {
         })))
 }
 fn nav(s: &State) -> El {
-    let icons = [
-        "M3 10 L12 3 L21 10 V21 H15 V14 H9 V21 H3 Z",
-        "M5 20 V12 M12 20 V4 M19 20 V8",
-        "M3 7 H7 M13 7 H21 M3 17 H12 M18 17 H21 M7 7a3 3 0 1 1 6 0a3 3 0 1 1 -6 0 M12 17a3 3 0 1 1 6 0a3 3 0 1 1 -6 0",
-    ];
+    let icons = [HOUSE, ACTIVITY, SETTINGS_2];
     row()
         .w_full()
         .h(86.)
@@ -1001,7 +1210,7 @@ fn nav(s: &State) -> El {
                             .radius(17.)
                             .center()
                             .fill(if selected { pine() } else { Color::TRANSPARENT })
-                            .child(line(icons[i], if selected { Color::WHITE } else { sub() })),
+                            .child(line(icons[i], if selected { on_accent() } else { sub() })),
                     )
                     .child(label(
                         name,
@@ -1013,6 +1222,7 @@ fn nav(s: &State) -> El {
         )
 }
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    apply(s.theme.palette(cx.system_dark()));
     let [top, right, bottom, left] = cx.safe_area();
     let keyboard = cx.keyboard_inset();
     let width = cx.window_size().0 - left - right;
@@ -1029,24 +1239,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(custom(s, padding, keyboard > 0.));
     }
     let mut body = col().w_full().gap(18.).px(padding).pb(20.);
-    let root = if matches!(s.page, 3 | 7) {
+    let root = if matches!(s.page, 3 | 7..=10) {
         root.child(col().w_full().px(padding).pt(16.).pb(14.).child(header(s)))
     } else {
         body = body.pt(20.).child(header(s));
         root
     };
     if !s.error.is_empty() {
-        body = body.child(
-            label(&s.error, 15., 550., Color::srgb(0xa62616))
-                .w_full()
-                .wrap(),
-        );
+        body = body.child(label(&s.error, 15., 550., error()).w_full().wrap());
     }
     body = body.child(match s.page {
         0 => home(s, width),
         1 => activity(s),
         2 => settings(s),
         7 => advanced(s),
+        8 => filters(s),
+        9 => visibility(s),
+        10 => appearance(s, cx.system_dark()),
         _ => session(s),
     });
     let root = root.child(
@@ -1060,7 +1269,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             })
             .child(body),
     );
-    if s.page == 7 {
+    if s.page >= 7 {
         root
     } else if s.page < 3 {
         root.child(nav(s))
@@ -1080,6 +1289,43 @@ mod tests {
         rt.set_safe_area([32., 0., 24., 0.]);
         rt.frame(0.);
         rt
+    }
+
+    #[test]
+    fn hidden_spaces_keep_settings_and_can_be_restored() {
+        let mut rt = mobile(9);
+        let (x, y) = rt.find("visible-0").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+        let saved = serde_json::to_vec(&rt.state).unwrap();
+        let mut state: State = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(visible_spaces(&state).next(), Some(1));
+        assert!(state.filters[0].ads);
+        state.hidden_spaces.clear();
+        assert_eq!(visible_spaces(&state).count(), SITES.len());
+    }
+
+    #[test]
+    fn settings_opens_a_dedicated_site_editor() {
+        let mut rt = mobile(2);
+        for (key, page) in [
+            ("select-1", 8),
+            ("advanced", 7),
+            ("back", 8),
+            ("back", 2),
+            ("appearance", 10),
+            ("theme-2", 10),
+            ("back", 2),
+        ] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+            assert_eq!(rt.state.page, page, "{key}");
+        }
+        assert_eq!(rt.state.selected, 1);
+        assert_eq!(rt.state.theme, Theme::Dark);
     }
 
     #[test]
@@ -1112,6 +1358,7 @@ mod tests {
         state.selected = 3;
         let f = &mut state.filters[3];
         f.landing = 3;
+        f.website_colors = 2;
         f.paused = true;
         f.custom = ".banner".into();
         f.muted = "@example".into();
@@ -1123,6 +1370,7 @@ mod tests {
         preset(&mut state, 2);
         let expected = crate::Options {
             landing: 3,
+            website_colors: 2,
             custom: ".banner".into(),
             muted: "@example".into(),
             ..Default::default()

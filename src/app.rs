@@ -1,6 +1,7 @@
 #[cfg(not(target_os = "android"))]
 mod browser;
 mod ui;
+mod theme;
 
 use chrono::{Days, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,7 @@ fn spawn_with_options(command: &mut Command, options: &Options) -> io::Result<Ch
 #[serde(default)]
 struct Options {
     pub paused: bool,
+    pub website_colors: usize,
     pub landing: usize,
     pub advanced: BTreeSet<String>,
     pub muted: String,
@@ -61,6 +63,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             paused: false,
+            website_colors: 0,
             landing: 0,
             advanced: BTreeSet::new(),
             muted: String::new(),
@@ -145,6 +148,12 @@ struct Day {
 #[derive(Deserialize, Serialize)]
 struct State {
     goal: u32,
+    #[serde(default)]
+    theme: theme::Theme,
+    #[serde(skip)]
+    applied_theme: Option<theme::Theme>,
+    #[serde(default)]
+    hidden_spaces: BTreeSet<String>,
     #[serde(deserialize_with = "filters")]
     filters: [Options; SITES.len()],
     #[serde(skip, default = "editors")]
@@ -181,6 +190,9 @@ impl Default for State {
     fn default() -> Self {
         Self {
             goal: 30,
+            theme: Default::default(),
+            applied_theme: None,
+            hidden_spaces: BTreeSet::new(),
             filters: Default::default(),
             editors: editors(),
             muted_editors: editors(),
@@ -291,7 +303,8 @@ impl State {
             if done.exists() {
                 fs::remove_file(&done)?;
             }
-            let request = serde_json::json!({"site":self.selected,"minutes":self.minutes,"options":self.filters[self.selected]});
+            let request = serde_json::json!({"site":self.selected,"minutes":self.minutes,
+                "options":self.filters[self.selected], "palette":theme::current()});
             let tmp = dir.join("session.tmp");
             fs::write(&tmp, serde_json::to_vec(&request)?)?;
             fs::rename(tmp, dir.join("session.json"))?;
@@ -441,7 +454,8 @@ fn spec() -> rune::AppSpec<State> {
             }
             match s.page {
                 1..=3 => s.page = 0,
-                5..=7 => s.page = s.previous_page,
+                5..=7 | 9 => s.page = s.previous_page,
+                8 | 10 => s.page = 2,
                 _ => return false,
             }
             true
@@ -470,6 +484,10 @@ fn spec() -> rune::AppSpec<State> {
             }),
         ],
         poll: Some(|s, _, tx| {
+            if s.applied_theme != Some(s.theme) {
+                tx.set_color_scheme(s.theme.scheme());
+                s.applied_theme = Some(s.theme);
+            }
             tx.wake_after(Duration::from_millis(if s.session.is_some() {
                 500
             } else {

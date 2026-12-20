@@ -70,8 +70,11 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in be
 - [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.
 - [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts), write CSS selectors, or block ad domains inside Android WebView.
 - [Set an optional timer](docs/user-guide.md#timer-and-daily-goal) and track seven days of activity against your daily goal.
+- [Choose your Home shortcuts and theme](docs/user-guide.md#customize-home-and-appearance), including Material You, GitHub dark, Slack aubergine and high-contrast options.
+- [Name and switch Android profiles](docs/user-guide.md#switch-accounts-on-android) to keep accounts separate on each site.
+- Set Android sites to follow the app theme, force dark colors with the bundled [Dark Reader 4.9.105](android/app/src/main/assets/darkreader/LICENSE), or keep their original colors.
 
-The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune) and Google Sans. Filters run inside Impulse Social. No Impulse account or subscription is required. [How local data works](docs/user-guide.md#local-data)
+The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune), Google Sans and [Lucide icons](assets/LUCIDE-LICENSE.txt). Filters run inside Impulse Social. No Impulse account or subscription is required. [How local data works](docs/user-guide.md#local-data)
 
 ## Screenshots
 

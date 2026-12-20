@@ -18,7 +18,7 @@ def stageRune = tasks.register('stageRune', Sync) {
     into layout.buildDirectory.dir('generated/runeHost')
 }
 def bundleAssets = tasks.register('bundleImpulseAssets', Sync) {
-    from('../../assets') { include 'GoogleSans.ttf', 'OFL.txt' }
+    from('../../assets') { include 'GoogleSans.ttf', 'OFL.txt', 'LUCIDE-LICENSE.txt' }
     from('../../src') { include 'filter.js', 'controls.json' }
     into layout.buildDirectory.dir('generated/impulseAssets')
 }

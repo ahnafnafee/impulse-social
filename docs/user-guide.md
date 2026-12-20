@@ -28,15 +28,25 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in ac
 
 The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune) and Google Sans. Browsing uses Android System WebView on Android and Wry with WebView2 on Windows.
 
+## Customize Home and appearance
+
+Choose **Manage** beside **Your spaces** or go to **Settings → Shown on Home**. Turn off a site to hide its shortcut. You can restore it here at any time. Hidden spaces keep their filters, sign-ins and activity.
+
+In **Settings → Appearance**, choose **Follow system**, **Light**, **Dark**, **GitHub dark**, **Slack aubergine**, or either high-contrast option. **Material You** uses Android 12 or later system colors and follows night mode. It falls back to the Impulse light and dark colors on other platforms.
+
+On Android, each space has a **Website colors** control. **Follow app** uses the bundled Dark Reader engine with dark app themes. **Force dark** also applies it with a light app theme. **Original** leaves the site's colors alone. Changes take effect the next time you open that site. If a page, image or sign-in looks wrong, try **Original**. Embedded third-party frames can keep their own appearance.
+
 ## Switch accounts on Android
 
-The subtitle under each site tells you which page opens first. Inside a site, tap the numbered circle beside Reload and choose **Add profile** to sign in to another account. Select **Profile 1** to return to your original sign-in. Each site remembers its last profile.
+The subtitle under each site tells you which page opens first. Inside a site, tap the number or initial beside Reload and choose **Add profile**. Name it and tap **Save** to open a separate sign-in. Each site remembers its last profile.
+
+Tap the pencil beside any profile to rename it without signing out. If the site has multiple profiles, **Remove profile** lets you delete one after confirmation. This clears its local browser data without deleting the online account. Android may defer cleanup until you reopen a site after a full app restart. Removing the active profile switches to another one.
 
 Switching opens the starting page in a separate browser profile. Finish any drafts first. Cookies, local storage and browsing history stay separate. Filters and the session timer are shared across profiles for that site. If Android System WebView lacks profile support, switching is unavailable. A site can still expire its own sessions.
 
 ## Choose what to hide
 
-Tap the tune icon to change a site's switches or choose a preset. Feed-based sites start with filters for the home feed, short videos or video posts, and ads. [Messenger](#messenger) has chat controls instead. Presets apply only to features available for the selected site.
+Open **Settings → Filters by space** and select a site by name, or tap its sliders on Home. Each row shows the number of enabled controls or whether filters are paused. Feed-based sites start with filters for the home feed, short videos or video posts, and ads. [Messenger](#messenger) has chat controls instead. Presets apply only to features available for the selected site.
 
 | Preset | Effect |
 | --- | --- |

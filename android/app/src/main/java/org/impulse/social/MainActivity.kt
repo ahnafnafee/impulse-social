@@ -2,6 +2,7 @@ package org.impulse.social
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +41,20 @@ class MainActivity : RuneActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Os.setenv("IMPULSE_FILES", filesDir.absolutePath, true)
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Same role order as Palette in theme.rs. Resolve both system tone sets
+            // so changes to night mode don't require a browser or activity restart.
+            fun tones(vararg ids: Int) = ids.map { getColor(it) and 0xffffff }
+            val light = tones(android.R.color.system_neutral1_50, android.R.color.system_neutral1_0,
+                android.R.color.system_neutral2_100, android.R.color.system_accent1_100,
+                android.R.color.system_neutral1_900, android.R.color.system_neutral2_700,
+                android.R.color.system_accent1_700, android.R.color.system_accent1_0)
+            val dark = tones(android.R.color.system_neutral1_1000, android.R.color.system_neutral1_900,
+                android.R.color.system_neutral2_800, android.R.color.system_accent1_800,
+                android.R.color.system_neutral1_50, android.R.color.system_neutral2_200,
+                android.R.color.system_accent1_200, android.R.color.system_accent1_900)
+            Os.setenv("IMPULSE_COLORS", "[$light,$dark]", true)
+        }
         super.onCreate(savedInstanceState)
         startedAt = savedInstanceState?.getLong("startedAt") ?: 0L
         window.decorView.post { BrowserRuntime.warm(applicationContext) }
