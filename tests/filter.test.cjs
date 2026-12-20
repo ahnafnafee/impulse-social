@@ -246,3 +246,80 @@ test("dynamic post text and profile matching honor message exclusions", () => {
     add();
     assert.equal(node.hidden,false);
 });
+
+for (const [site, home, routes] of [
+    ["Messenger", "https://www.messenger.com/", ["/", "/requests/", "/archived/", "/t/11", "https://www.facebook.com/messages/t/11"]],
+    ["Telegram", "https://web.telegram.org/a/", ["/a/", "/k/", "/a/#123", "/k/#123"]],
+]) {
+    test(site + " leaves chats accessible with default and migrated filters", () => {
+        const p = page({site, home, short:true, feed:true, ads:true, comments:true, counts:true, muted:"@user\nword"});
+        assert.equal(p.events.mutate, undefined);
+        assert.doesNotMatch(p.style.textContent, /data-impulse-muted|undefined/);
+        for (const route of routes) {
+            p.location.href = new URL(route, home);
+            p.events.tick();
+            assert.equal(p.dialog.open, false);
+        }
+    });
+
+    test(site + " respects chat controls and the pause switch", () => {
+        const styles = new Set();
+        for (const key of ["stories", "ads", "nav", "compact", "gray"]) {
+            const p = page({site, home, [key]:true});
+            styles.add(p.style.textContent);
+            assert.equal(p.dialog.open, false);
+        }
+        assert.equal(styles.size, 5);
+        assert.deepEqual(page({site, home, ads:true, paused:true}).events, {});
+    });
+}
+
+test("Threads alternate domain supports filtered re-entry", () => {
+    const p = page({site:"Threads", home:"https://www.threads.com/search", feed:true});
+    p.location.href = "https://www.threads.net/";
+    p.events.tick();
+    assert.equal(p.dialog.open, true);
+    p.button.onclick();
+    p.events.tick();
+    assert.equal(p.dialog.open, false);
+    assert.equal(p.location.href, "https://www.threads.com/search");
+});
+
+test("confirm repost requires consent on Threads, TikTok and Tumblr", () => {
+    for (const site of ["Threads", "TikTok", "Tumblr"]) {
+        const p = page({site, home:"https://www." + site.toLowerCase() + ".com/", advanced:["confirm_repost"]});
+        const act = label => {
+            let blocked = false;
+            const button = {getAttribute: () => label};
+            p.events.click({target:{closest:()=>button}, preventDefault(){blocked=true;}, stopImmediatePropagation(){}});
+            return blocked;
+        };
+        p.window.confirm = () => false;
+        assert.equal(act("Repost"), true);
+        assert.equal(act("Reblog"), true);
+        assert.equal(act("Undo repost"), false);
+        assert.equal(act("Share"), false);
+        p.window.confirm = () => true;
+        assert.equal(act("Repost"), false);
+    }
+});
+
+test("each catalog selector is activated independently on its site", () => {
+    const controls = require("../src/controls.json");
+    for (const [site, groups] of Object.entries(controls)) {
+        const base = {site, controls, home: "https://www." + site.toLowerCase() + ".com/"};
+        const off = page(base).style.textContent;
+        const seen = new Set();
+        for (const {items} of groups) {
+            for (const {key, css} of items) {
+                assert.ok(!seen.has(key), site + " duplicate " + key);
+                seen.add(key);
+                if (key === "confirm_repost") continue;
+                assert.ok(css, site + " missing CSS for " + key);
+                const p = page({...base, advanced:[key]});
+                assert.ok(p.style.textContent.includes(":is(" + css + "){display:none!important}"), site + " missing " + key);
+                assert.ok(!off.includes(css), site + " active by default " + key);
+            }
+        }
+    }
+});

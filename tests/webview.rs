@@ -20,6 +20,18 @@ const FIXTURE: &str = r#"<!doctype html>
 <script>
 window.addEventListener('load', () => {
     try {
+        // :is() tolerates invalid alternatives. Parse each unwrapped selector list strictly
+        // so a broken catalog entry fails the test instead of silently losing a filter.
+        if (Object.keys(window.fixtureControls).length !== 10) throw Error('missing site controls');
+        for (const [site, groups] of Object.entries(window.fixtureControls)) {
+            for (const {items} of groups) {
+                for (const {key, css} of items) {
+                    if (!css) continue;
+                    try { document.querySelector(css); }
+                    catch (error) { throw Error(site + '/' + key + ': ' + error.message); }
+                }
+            }
+        }
         const hidden = id => getComputedStyle(document.getElementById(id)).display === 'none';
         if (!hidden('clip') || !hidden('related') || hidden('regular')) throw Error('selectors');
         const gray = getComputedStyle(document.documentElement, '::after').backdropFilter;
@@ -64,7 +76,8 @@ fn webview2_filters_local_page() {
                     .unwrap()
             })
             .with_initialization_script(format!(
-                "({})({{site:'YouTube',home:'https://fixture.localhost/feed/subscriptions',short:true,feed:true,stories:true,gray:true}});",
+                "window.fixtureControls = {}; ({})({{site:'YouTube',controls:window.fixtureControls,home:'https://fixture.localhost/feed/subscriptions',short:true,feed:true,stories:true,gray:true}});",
+                include_str!("../src/controls.json"),
                 include_str!("../src/filter.js")
             ))
             .with_ipc_handler(move |req| {

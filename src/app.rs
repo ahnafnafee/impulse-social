@@ -81,20 +81,22 @@ impl Default for Options {
 }
 
 // Site order is part of the saved format. Extend old data only at the tail.
-fn expand_sites<T: Default, E: serde::de::Error>(mut entries: Vec<T>) -> Result<[T; 8], E> {
-    if entries.len() == 4 {
-        entries.resize_with(8, T::default);
+fn expand_sites<T: Default, E: serde::de::Error>(
+    mut entries: Vec<T>,
+) -> Result<[T; SITES.len()], E> {
+    if matches!(entries.len(), 4 | 8) {
+        entries.resize_with(SITES.len(), T::default);
     }
     entries
         .try_into()
-        .map_err(|_| E::custom("Expected four or eight sites"))
+        .map_err(|_| E::custom("Expected four, eight, or ten sites"))
 }
 
-fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; 8], D::Error> {
+fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; SITES.len()], D::Error> {
     expand_sites(Vec::<u32>::deserialize(d)?)
 }
 
-fn filters<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Options; 8], D::Error> {
+fn filters<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Options; SITES.len()], D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Entry {
@@ -117,11 +119,11 @@ fn filters<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Options; 8], D::Er
     )
 }
 
-fn editors() -> [rune::TextEdit; 8] {
+fn editors() -> [rune::TextEdit; SITES.len()] {
     std::array::from_fn(|_| rune::TextEdit::new(""))
 }
 
-const SITES: [&str; 8] = [
+const SITES: [&str; 10] = [
     "Instagram",
     "YouTube",
     "Reddit",
@@ -130,12 +132,14 @@ const SITES: [&str; 8] = [
     "Threads",
     "TikTok",
     "Tumblr",
+    "Messenger",
+    "Telegram",
 ];
 
 #[derive(Default, Deserialize, Serialize)]
 struct Day {
     #[serde(deserialize_with = "seconds")]
-    seconds: [u32; 8],
+    seconds: [u32; SITES.len()],
     visits: u32,
 }
 
@@ -143,11 +147,11 @@ struct Day {
 struct State {
     goal: u32,
     #[serde(deserialize_with = "filters")]
-    filters: [Options; 8],
+    filters: [Options; SITES.len()],
     #[serde(skip, default = "editors")]
-    editors: [rune::TextEdit; 8],
+    editors: [rune::TextEdit; SITES.len()],
     #[serde(skip, default = "editors")]
-    muted_editors: [rune::TextEdit; 8],
+    muted_editors: [rune::TextEdit; SITES.len()],
     #[serde(skip)]
     previous_page: usize,
     minutes: u32,
@@ -157,7 +161,7 @@ struct State {
     #[serde(skip)]
     selected: usize,
     #[serde(skip)]
-    today: [u32; 8],
+    today: [u32; SITES.len()],
     #[serde(skip)]
     week: [u32; 7],
     #[serde(skip)]
@@ -186,7 +190,7 @@ impl Default for State {
             days: BTreeMap::new(),
             page: 0,
             selected: 0,
-            today: [0; 8],
+            today: [0; SITES.len()],
             week: [0; 7],
             visits: 0,
             elapsed: 0,
@@ -412,11 +416,10 @@ fn main() {
     if let [_, flag, site, minutes] = args.as_slice()
         && flag == "--session"
     {
-        if let (Ok(i @ 0..=7), Ok(o), Ok(m @ 0..=180)) = (
-            site.parse(),
-            serde_json::from_reader(io::stdin().lock()),
-            minutes.parse(),
-        ) {
+        if let (Ok(i), Ok(m @ 0..=180)) = (site.parse::<usize>(), minutes.parse())
+            && i < SITES.len()
+            && let Ok(o) = serde_json::from_reader(io::stdin().lock())
+        {
             browser::run(i, o, m);
         }
         std::process::exit(2);
@@ -451,6 +454,18 @@ fn spec() -> rune::AppSpec<State> {
             ("activity", |s| s.page = 1),
             ("settings", |s| s.page = 2),
             ("session", |s| s.page = 3),
+            ("youtube", |s| {
+                s.page = 3;
+                s.selected = 1;
+            }),
+            ("messenger", |s| {
+                s.page = 3;
+                s.selected = 8;
+            }),
+            ("telegram", |s| {
+                s.page = 3;
+                s.selected = 9;
+            }),
             ("running", |s| s.page = 4),
             ("custom", |s| s.page = 5),
             ("muted", |s| s.page = 6),
@@ -519,13 +534,32 @@ mod tests {
         });
         let mut s: State = serde_json::from_value(saved).unwrap();
         s.refresh("2026-01-05".parse().unwrap());
-        assert_eq!(s.today, [43, 9, 0, 12, 0, 0, 0, 0]);
+        assert_eq!(s.today, [43, 9, 0, 12, 0, 0, 0, 0, 0, 0]);
         assert_eq!(s.visits, 7);
         assert!(!s.filters[0].ads);
         assert_eq!(s.filters[0].custom, "aside");
         assert!(s.filters[3].gray);
         assert_eq!(s.filters[7], Options::default());
         assert_eq!(s.filters[1].speed, 100);
+    }
+
+    #[test]
+    fn eight_site_state_keeps_advanced_options_and_order() {
+        let saved = serde_json::json!({
+            "goal": 60, "minutes": 0,
+            "days":{"2026-01-05":{"visits":8,"seconds":[43,9,0,12,7,30,2,89]}},
+            "filters":[{}, {}, {}, {}, {}, {}, {}, {"advanced":["clean_links"],"muted":"@quiet","speed":125}]
+        });
+        let mut s: State = serde_json::from_value(saved).unwrap();
+        s.refresh("2026-01-05".parse().unwrap());
+        assert_eq!(s.today, [43, 9, 0, 12, 7, 30, 2, 89, 0, 0]);
+        assert_eq!(s.visits, 8);
+        assert!(s.filters[7].advanced.contains("clean_links"));
+        assert_eq!(s.filters[7].muted, "@quiet");
+        assert_eq!(s.filters[7].speed, 125);
+        assert_eq!(SITES[8..], ["Messenger", "Telegram"]);
+        assert_eq!(s.filters[8], Options::default());
+        assert_eq!(s.filters[9], Options::default());
     }
 
     #[test]
@@ -536,7 +570,7 @@ mod tests {
             s.days.insert(
                 today - Days::new(offset),
                 Day {
-                    seconds: [offset as u32, 1, 0, 0, 0, 0, 0, 0],
+                    seconds: [offset as u32, 1, 0, 0, 0, 0, 0, 0, 0, 0],
                     visits: 2,
                 },
             );
@@ -547,8 +581,8 @@ mod tests {
         assert_eq!(s.visits, 2);
         s.goal = 45;
         s.filters[1].short = false;
-        s.filters[7].paused = true;
-        s.filters[7].advanced.insert("related".into());
+        s.filters[8].paused = true;
+        s.filters[9].advanced.insert("related".into());
         s.filters[7].speed = 125;
         s.filters[7].muted = "topics
 @username"
@@ -562,7 +596,7 @@ mod tests {
         assert_eq!(restored.goal, 45);
         assert_eq!(restored.page, 0);
         restored.refresh(today + Days::new(1));
-        assert_eq!(restored.today, [0; 8]);
+        assert_eq!(restored.today, [0; SITES.len()]);
         assert_eq!(restored.visits, 0);
         assert_eq!(restored.week, [6, 5, 4, 3, 2, 1, 0]);
     }

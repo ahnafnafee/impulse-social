@@ -2,6 +2,7 @@ function installFocus(options) {
     const {site, home, short, feed, gray, stories, autoplay, compact, custom} = options;
     if (options.paused || window.top !== window || location.protocol !== "https:") return;
     const enabled = new Set(options.advanced || []);
+    const messaging = site === "Messenger" || site === "Telegram";
     const installed = Symbol.for("impulse.social.filters");
     if (document[installed]) return;
     document[installed] = true;
@@ -111,6 +112,24 @@ function installFocus(options) {
             clipPath: /^\/(tv|video)(\/|$)/,
             feedPath: /^\/(dashboard|explore|trending)(\/|$)/,
         },
+        Messenger: {
+            destinations: ["messages", "requests", "archived chats"],
+            suggestions: '[aria-label="Suggested contacts" i], [aria-label="Suggested chats" i]',
+            ads: '[aria-label="Sponsored message" i], [role="listitem"]:has([aria-label="Sponsored" i])',
+            stories: '[aria-label="Stories" i], a[href^="/stories/"]',
+            nav: '[role="navigation"] a[href^="/discover"], [role="navigation"] a[href^="/marketplace"]',
+            images: '[role="log"] img, [role="grid"] img[alt*="photo" i]',
+            media: '[role="log"] img, [role="log"] video, [role="grid"] video',
+        },
+        Telegram: {
+            destinations: ["Web A", "Web K"],
+            suggestions: '.similar-channels, .SimilarChannels, .RecommendedChannels',
+            ads: '.sponsored-message, .SponsoredMessage, .bubble.is-sponsored',
+            stories: '.stories-list, .StoriesList, .stories-container',
+            nav: '.search-recommendations, .ChannelRecommendations, .discovery-tab',
+            images: '.bubble .media-photo, .Message .media-inner img',
+            media: '.bubble .media-photo, .Message .media-inner img, .Message video, .bubble video',
+        },
     }[site];
     if (!selectors) return;
     const style = document.createElement("style");
@@ -121,7 +140,7 @@ function installFocus(options) {
         badges: '[data-testid="notification-badge"], [data-e2e="inbox-badge"], [aria-label*="unread notification" i] [role="status"], .notification-badge, #notification-count',
         live: 'a[href="/live"], a[href^="/live/"], [data-e2e="live-container"], ytd-rich-item-renderer:has([overlay-style="LIVE"]), [aria-label="Live videos" i]',
         shopping: 'a[href^="/shop/"], a[href="/shop"], [data-e2e="shop-tab"], [aria-label="Shop now" i], ytd-merch-shelf-renderer',
-        hide_images: ':is(' + post + ') img, ytd-thumbnail img, yt-thumbnail-view-model img',
+        hide_images: selectors.images || ':is(' + post + ') img, ytd-thumbnail img, yt-thumbnail-view-model img',
         hide_video: 'video, ytd-player, [data-e2e="video-player"]',
     };
     const tabs = '[role="navigation"] ';
@@ -151,7 +170,12 @@ function installFocus(options) {
     const rules = site === "Facebook" ? {...common, ...facebook} : common;
     for (const [key, css] of Object.entries(rules)) if (enabled.has(key)) hide.push(css);
     for (const key of ["ads", "comments", "counts", "stories", "nav"]) {
-        if (options[key]) hide.push(selectors[key]);
+        if (options[key] && selectors[key]) hide.push(selectors[key]);
+    }
+    for (const group of options.controls?.[site] || []) {
+        for (const item of group.items) {
+            if (enabled.has(item.key) && item.css) hide.push(item.css);
+        }
     }
     if (typeof custom === "string") {
         for (const line of custom.split(/\r?\n/)) {
@@ -166,7 +190,7 @@ function installFocus(options) {
             }
         }
     }
-    const muted = (options.muted || "").toLowerCase().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const muted = messaging ? [] : (options.muted || "").toLowerCase().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     if (muted.length) hide.push("[data-impulse-muted]");
     style.textContent = [
         ...hide.map(selector => ":is(" + selector + "){display:none!important}"),
@@ -179,7 +203,8 @@ function installFocus(options) {
         if (event.isTrusted) gesture = performance.now();
     }
     if (autoplay) document.addEventListener("keydown", record, true);
-    if (autoplay || ["clean_links", "confirm_like", "confirm_follow"].some(key => enabled.has(key))) {
+    const repost = enabled.has("confirm_repost") && ["Threads", "TikTok", "Tumblr"].includes(site);
+    if (autoplay || repost || ["clean_links", "confirm_like", "confirm_follow"].some(key => enabled.has(key))) {
         document.addEventListener("click", event => {
             record(event);
             const target = event.target?.closest?.('button, [role="button"], a[href]');
@@ -199,7 +224,9 @@ function installFocus(options) {
             const label = (target.getAttribute("aria-label") || target.querySelector("svg[aria-label]")?.getAttribute("aria-label") || target.textContent).trim();
             const like = enabled.has("confirm_like") && /^(like|upvote)(\s+(this|post|video|comment|\d)\b.*)?$/i.test(label);
             const follow = enabled.has("confirm_follow") && /^(follow|subscribe)(\s+.*)?$/i.test(label);
-            if ((like || follow) && !window.confirm(like ? "Like this post?" : "Follow this account?")) {
+            const share = repost && /^(repost|reblog)(\s+(this|post|video|\d)\b.*)?$/i.test(label);
+            const prompt = like ? "Like this post?" : follow ? "Follow this account?" : "Repost this?";
+            if ((like || follow || share) && !window.confirm(prompt)) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
             }
@@ -263,7 +290,7 @@ function installFocus(options) {
         }
         node.toggleAttribute("data-impulse-muted", Boolean(match));
     }
-    const messages = () => /^(chat\.reddit\.com|(?:www\.)?messenger\.com)$/.test(location.hostname)
+    const messages = () => messaging || /^(chat\.reddit\.com|(?:(?:www|m)\.)?messenger\.com)$/.test(location.hostname)
         || /^\/(direct|messages?|chat|inbox|messaging)(\/|$)/i.test(location.pathname);
     function scan(root) {
         if (videoRules) {
@@ -327,9 +354,9 @@ function installFocus(options) {
             else scan(document);
         }
         const search = site === "Instagram" && /^\/explore\/search\/?$/.test(path);
-        const feedPage = feed && !search && (root || selectors.feedPath.test(path));
+        const feedPage = !messaging && feed && !search && (root || selectors.feedPath.test(path));
         const login = feedPage && document.querySelector('input[type="password"], form[action*="login"]');
-        const clip = short && selectors.clipPath.test(path);
+        const clip = short && selectors.clipPath?.test(path);
         const story = stories && selectors.storyPath?.test(path);
         if (clip || story || (feedPage && !login)) {
             if (!shield.isConnected) document.body.append(shield);

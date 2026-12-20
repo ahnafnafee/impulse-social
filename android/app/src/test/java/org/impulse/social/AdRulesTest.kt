@@ -9,8 +9,8 @@ import org.junit.Test
 class AdRulesTest {
     @Test fun destinationsMatchSiteOrderAndStayInScope() {
         assertEquals(listOf("Instagram", "YouTube", "Reddit", "Facebook", "Pinterest",
-            "Threads", "TikTok", "Tumblr"), sites.map { it.name })
-        assertEquals(25, sites.sumOf { it.destinations.size })
+            "Threads", "TikTok", "Tumblr", "Messenger", "Telegram"), sites.map { it.name })
+        assertEquals(30, sites.sumOf { it.destinations.size })
         for (site in sites) {
             assertEquals(site.landing(0), site.landing(-1))
             assertEquals(site.landing(0), site.landing(999))
@@ -19,7 +19,11 @@ class AdRulesTest {
                 assertTrue(url, site.accepts(url))
                 assertFalse(site.accepts(url.replace("https:", "http:")))
                 assertFalse(site.accepts(url.replace("https://", "https://user@")))
-                assertTrue(sites.none { it != site && it.accepts(url) })
+                // These two services share sign-in and messaging redirects.
+                val expected = if (site.name in setOf("Facebook", "Messenger")) {
+                    setOf("Facebook", "Messenger")
+                } else setOf(site.name)
+                assertEquals(expected, sites.filter { it.accepts(url) }.map { it.name }.toSet())
             }
         }
         assertEquals("https://www.instagram.com/explore/search/", sites[0].landing(2))
@@ -28,6 +32,24 @@ class AdRulesTest {
         assertEquals("https://www.facebook.com/groups/", sites[3].landing(3))
         assertFalse(sites[5].accepts("https://www.threads.com.example.org/"))
         assertFalse(sites[6].accepts("https://www.tiktok.com:8090/"))
+    }
+    @Test fun messagingSitesAcceptWebChatsAndRejectExternalIntents() {
+        val messenger = sites[8]
+        val telegram = sites[9]
+        assertEquals(listOf("https://www.messenger.com/", "https://www.messenger.com/requests/",
+            "https://www.messenger.com/archived/"), messenger.destinations)
+        assertEquals(listOf("https://web.telegram.org/a/", "https://web.telegram.org/k/"),
+            telegram.destinations)
+        assertTrue(messenger.accepts("https://www.messenger.com/t/12345"))
+        assertTrue(messenger.accepts("https://m.facebook.com/login/?next=%2Fmessages%2F"))
+        assertTrue(telegram.accepts("https://web.telegram.org/a/#-10012345"))
+        assertTrue(telegram.accepts("https://web.telegram.org/k/#@example"))
+        for (url in listOf("tg://resolve?domain=example", "intent://chat", "javascript:void(0)",
+            "https://www.messenger.com.example.org/", "https://web.telegram.org@other.example/",
+            "https://web.telegram.org:8080/a/", "https://t.me/example")) {
+            assertFalse(messenger.accepts(url))
+            assertFalse(telegram.accepts(url))
+        }
     }
     @Test fun pauseDisablesScriptsNetworkRulesAndPlaybackGuard() {
         val custom = "||ads.example.org^"

@@ -47,7 +47,7 @@ cargo run --bin impulse-social --locked
 
 ## Supported sites
 
-Tap a site to open it. Use the tune icon beside its name to choose where you start.
+Tap a site to open it. Use the tune icon beside its name to choose among 30 starting pages across 10 sites.
 
 | Site | Default | Other starting pages |
 | --- | --- | --- |
@@ -59,13 +59,16 @@ Tap a site to open it. Use the tune icon beside its name to choose where you sta
 | Threads | Search | Activity, Saved |
 | TikTok | Inbox | Following, Search |
 | Tumblr | Inbox | Likes, Following |
+| Messenger | Chats | Requests, Archived |
+| Telegram | Web A | Web K |
 
-Pinterest, Threads, TikTok, and Tumblr are experimental. Signed-in behavior may vary by account and WebView.
+Pinterest, Threads, TikTok, Tumblr, Messenger, and Telegram are experimental. Signed-in behavior may vary by account and WebView.
 
 ## Features
 
 - [Choose filters per site](docs/user-guide.md#choose-what-to-hide) for feeds, short videos, sponsored posts, comments, and autoplay.
-- [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs, Reels rows, and suggested groups.
+- [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs and Reels rows, or [tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
+- [Adjust Messenger and Telegram](docs/user-guide.md#messenger-and-telegram) to hide stories and sponsored messages or stop autoplay.
 - [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts), write CSS selectors, or block ad domains inside Android WebView.
 - [Set an optional timer](docs/user-guide.md#timer-and-daily-goal) and track seven days of activity against your daily goal.
 
@@ -76,7 +79,7 @@ The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/run
 <a href="docs/android-home.png"><img src="docs/android-home.png" width="260" alt="Android home screen"></a>
 <a href="docs/android-filters.png"><img src="docs/android-filters.png" width="260" alt="YouTube filter controls on Android"></a>
 
-[Facebook controls](docs/facebook-advanced.png) · [Windows dashboard](docs/home.png) · [Watch the demo](.github/assets/impulse-demo.mp4) · [Promo kit](promo/README.md)
+[Threads controls](docs/threads-advanced.png) · [Facebook controls](docs/facebook-advanced.png) · [Windows dashboard](docs/home.png) · [Watch the demo](.github/assets/impulse-demo.mp4) · [Promo kit](promo/README.md)
 
 ## Contributing
 

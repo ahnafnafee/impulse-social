@@ -82,7 +82,11 @@ internal val sites = listOf(
     Site("TikTok", listOf("/messages", "/following", "/search"),
         "www.tiktok.com", "tiktok.com", "m.tiktok.com", "login.tiktok.com"),
     Site("Tumblr", listOf("/inbox", "/likes", "/following"),
-        "www.tumblr.com", "tumblr.com", "m.tumblr.com", "accounts.tumblr.com")
+        "www.tumblr.com", "tumblr.com", "m.tumblr.com", "accounts.tumblr.com"),
+    Site("Messenger", listOf("/", "/requests/", "/archived/"),
+        "www.messenger.com", "messenger.com", "m.messenger.com", "www.facebook.com",
+        "facebook.com", "m.facebook.com", "accountscenter.facebook.com"),
+    Site("Telegram", listOf("/a/", "/k/"), "web.telegram.org")
 )
 
 internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, custom: String) {
@@ -135,15 +139,19 @@ class BrowserActivity : Activity() {
         options.put("site", site.name).put("home", landing)
         val filters = SessionFilters(options.optBoolean("paused"), options.optBoolean("ads"),
             options.optBoolean("autoplay", true), options.optString("custom"))
-        val source = assets.open("filter.js").bufferedReader().use { it.readText() }
-        val script = """
-            (() => {
-                if (window !== window.top || window.__impulseInstalled ||
-                    !${org.json.JSONArray(site.origins)}.includes(location.origin)) return;
-                window.__impulseInstalled = true;
-                ($source)($options);
-            })()
-        """.trimIndent()
+        val script = if (filters.enabled) {
+            val controls = assets.open("controls.json").bufferedReader().use { JSONObject(it.readText()) }
+            options.put("controls", controls)
+            val source = assets.open("filter.js").bufferedReader().use { it.readText() }
+            """
+                (() => {
+                    if (window !== window.top || window.__impulseInstalled ||
+                        !${org.json.JSONArray(site.origins)}.includes(location.origin)) return;
+                    window.__impulseInstalled = true;
+                    ($source)($options);
+                })()
+            """.trimIndent()
+        } else ""
         val fixtureFile = filesDir.resolve("fixture.html")
         val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
 

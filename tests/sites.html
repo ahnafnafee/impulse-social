@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site isolation check</title>
+<style>
+  body { margin: 0 auto; padding: 14px; max-width: 480px; background: #f4f9f6; color: #123731; font: 16px/1.3 "Google Sans", sans-serif }
+  h1 { margin: 0; font-size: 23px }
+  h2 { margin: 10px 0 4px; font-size: 17px }
+  p { margin: 2px 0; padding: 5px 12px; border-radius: 12px; background: white; display: flex; justify-content: space-between }
+  strong { color: #126453 }
+  #samples { position: absolute; top: -3000px; pointer-events: none }
+</style>
+<h1>Site isolation check</h1>
+<main></main>
+<div id="samples" inert>
+  <div data-site="Threads">
+    <a href="/activity"><span role="status" data-check="Activity badge">3</span></a>
+    <article><button aria-label="Like" data-check="Like button">Like</button></article>
+    <div data-pressable-container data-check="Sponsored post"><span aria-label="Sponsored">Ad</span></div>
+    <div data-pressable-container data-check="Normal post">An update</div>
+  </div>
+  <div data-site="Messenger">
+    <button aria-label="Start an audio call" data-check="Audio call">Call</button>
+    <button aria-label="Start a video call" data-check="Video call">Video</button>
+    <div role="listitem" data-check="Sponsored chat"><span aria-label="Sponsored">Ad</span></div>
+    <div role="log" data-check="Normal chat">Hello</div>
+  </div>
+  <div data-site="Telegram">
+    <div class="pinned-message" data-check="Pinned message">Pinned</div>
+    <div class="folder-tabs"><span class="badge" data-check="Folder badge">3</span></div>
+    <div class="bubble is-sponsored" data-check="Sponsored bubble">Ad</div>
+    <div class="bubble" data-check="Normal bubble">Hello</div>
+  </div>
+</div>
+<script>
+  const main = document.querySelector("main");
+  const rows = [];
+  for (const group of document.querySelectorAll("[data-site]")) {
+    const heading = document.createElement("h2");
+    heading.textContent = group.dataset.site;
+    main.append(heading);
+    for (const node of group.querySelectorAll("[data-check]")) {
+      const row = document.createElement("p");
+      const status = document.createElement("strong");
+      row.append(node.dataset.check, status);
+      main.append(row);
+      rows.push({node, status});
+    }
+  }
+  function check() {
+    for (const {node, status} of rows) {
+      const value = getComputedStyle(node).display === "none" ? "Hidden"
+        : node.getClientRects().length ? "Visible" : "Parent hidden";
+      if (status.textContent !== value) status.textContent = value;
+    }
+  }
+  window.addEventListener("load", check);
+  setInterval(check, 500);
+</script>
+</html>

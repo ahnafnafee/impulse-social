@@ -4,7 +4,7 @@ Impulse Social is an open-source Android app with a Windows companion. Tap a net
 
 ## Screenshots
 
-<img src="android-home.png" width="290" alt="Android dashboard with network shortcuts"> <img src="android-filters.png" width="290" alt="YouTube timer, video and ad controls on Android">
+<img src="android-home.png" width="290" alt="Android dashboard with network shortcuts"> <img src="android-filters.png" width="290" alt="YouTube starting pages and video controls on Android">
 
 [Windows dashboard](home.png) · [Watch the demo](../.github/assets/impulse-demo.mp4)
 
@@ -22,14 +22,16 @@ Tap the tune icon beside a network. Under **Open to**, choose the page you want 
 | Threads | Search | Activity, Saved |
 | TikTok | Inbox | Following, Search |
 | Tumblr | Inbox | Likes, Following |
+| Messenger | Chats | Requests, Archived |
+| Telegram | Web A | Web K |
 
-Pinterest, Threads, TikTok, and Tumblr are experimental. Signed-in access to every destination has not been verified. A site may redirect to sign-in or offer a different page in its mobile layout.
+Pinterest, Threads, TikTok, Tumblr, Messenger, and Telegram are experimental. Signed-in access to every destination has not been verified. A site may redirect to sign-in or offer a different page in its mobile layout.
 
 The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune) and Google Sans. Browsing uses Android System WebView on Android and Wry with WebView2 on Windows.
 
 ## Choose what to hide
 
-Each site starts with the home feed, short videos or video posts, and ads filtered. Tap the tune icon to change a site's switches or choose a preset.
+Tap the tune icon to change a site's switches or choose a preset. Feed-based sites start with filters for the home feed, short videos or video posts, and ads. [Messenger and Telegram](#messenger-and-telegram) have chat controls instead. Presets apply only to features available for the selected site.
 
 | Preset | Effect |
 | --- | --- |
@@ -39,13 +41,38 @@ Each site starts with the home feed, short videos or video posts, and ads filter
 
 All three presets resume filtering and restore normal playback speed. They preserve your starting page, muted entries, and custom rules. Turn on **Pause all filters** to open the site with those rules and filters disabled, including Android ad-domain blocking. Turn it off to resume. The session timer is separate.
 
-Under **Posts and reactions**, hide comments or engagement counts. Under **Appearance**, hide selected navigation links, shrink media, or switch to grayscale.
+On feed-based sites, use **Posts and reactions** to hide comments or engagement counts. Under **Appearance**, hide selected navigation links, shrink media, or switch to grayscale.
 
 ### Advanced filters
+
+Tap **Advanced filters** below **Pause all filters** to see switches for the current site. In groups labeled “to hide,” turn a switch on to remove that element from view. Hiding a button leaves the underlying account setting unchanged.
+
+| Site | Examples of items you can hide separately |
+| --- | --- |
+| Instagram | Story highlights, the profile Reels tab, inbox Notes, and GIF replies |
+| YouTube | End screen cards, live chat, Mix playlists, and upcoming streams |
+| Reddit | Polls, galleries, pinned posts, flair, and recent posts |
+| Pinterest | Product pins, AI-labeled pins, creator names, and suggested boards |
+| TikTok | PineDrama links, sound links, hashtags, and prompts to get the app |
+| Tumblr | Reblogs, featured posts, suggested communities, and the For you tab |
+
+On TikTok, **PineDrama links** hides matching links and prompts inside TikTok. On Tumblr, hiding **Reblogs** removes reblogged posts from the dashboard. Hiding **Reblog buttons** removes the action instead.
+
+Shared controls vary by site.
 
 - **Discovery** hides suggestions, notification badges, live streams, and shopping promotions.
 - **Media** can start videos muted, stop native looping, or hide post images and videos. Set **Playback speed** separately, from 0.75× to 2×. Sites can override playback settings or restart videos using scripts.
 - **Actions** can ask for confirmation when you select a button labeled Like, Upvote, Follow, or Subscribe in English. Unrecognized buttons may still act immediately. **Clean tracking from links** removes common parameters such as `utm_source` and `fbclid` from clicked links.
+
+### Threads
+
+<img src="threads.png" width="270" alt="Threads start pages, video posts and trending topics"> <img src="threads-advanced.png" width="270" alt="Advanced controls for Threads navigation and feed prompts">
+
+To read saved threads without seeing new-post prompts, choose **Open to → Saved**. Under **Advanced filters → Feed extras to hide**, switch on **New posts button**. Ghost post bubbles, interest prompts, notification prompts, topic links, and quoted posts have separate switches. Use **Hide trending topics** on the main settings page for Threads.
+
+Under **Navigation to hide**, choose the Activity badge, Instagram shortcut, New thread or New group button, or the Search and Saved shortcuts. Under **Post actions to hide**, choose which of Like, Reply, Repost, Share, Follow, and Save to remove.
+
+To keep the Repost button and ask before posting, leave **Repost buttons** off and turn on **Confirmations → Confirm reposts**. TikTok also has **Confirm reposts**, and Tumblr has **Confirm reblogs**. Prompts depend on recognizing English button labels.
 
 ### Facebook
 
@@ -54,6 +81,19 @@ Under **Posts and reactions**, hide comments or engagement counts. Under **Appea
 To browse Facebook's feed without Reels rows while still opening individual clips, turn off **Hide home feed** and **Block Reels**. Then enable **Advanced filters → Reels → Hide Reels in feed**. The Reels tab and its badge each have their own switch.
 
 Under **Tabs to hide**, choose Watch, Marketplace, Groups, Gaming, Friends, or Notifications. Hiding a tab leaves its starting page available under **Open to**. You can also hide Memories, People you may know, suggested groups and pages, polls, birthdays, and Marketplace ads. Separate controls hide the post composer, chat sidebar, share and reaction buttons, or comment box.
+
+**Facebook extras to hide** includes Meta AI shortcuts, the Create menu, call buttons, fundraisers, the Saved shortcut, and the weather panel.
+
+### Messenger and Telegram
+
+Choose **Messenger → Requests** to check message requests directly or **Archived** to reopen older conversations. Messenger may redirect through Facebook for sign-in. Telegram opens a web client. Select **Web A** or **Web K** under **Open to**.
+
+Use **Chats and media** to hide stories, sponsored messages, and discovery links. You can also stop autoplay, shrink media, or use grayscale. In **Advanced filters**, hide suggested chats and notification badges or start videos muted.
+
+- **Messenger** lets you hide Notes, Meta AI prompts, the active contacts strip, and individual shortcuts. In **Chat tools to hide**, choose the audio or video call button, media pickers, voice recording, Quick Like, or the details panel.
+- **Telegram** lets you hide mini apps, Premium promotions, folder counters, and the archived chats row. Turn off distractions inside a chat by hiding the pinned message bar, translation bar, reaction rows, or link previews. Attachment, recording, emoji, and Send as buttons have separate switches.
+
+Both sites skip feed blocking and word or account matching. Custom CSS selectors still apply to the page and can hide parts of a conversation. If a chat looks incomplete, pause filters and reopen it.
 
 ### Muted words and accounts
 
@@ -71,7 +111,7 @@ Filters work only inside the app. Other browsers and native social apps are unaf
 
 ## Timer and daily goal
 
-The session timer is shared across networks and defaults to **Off**. Choose 5, 10, 15, or 30 minutes to close the window automatically. Send any drafts before time runs out. The dashboard tracks progress toward a daily goal using only visits through Impulse Social. Time spent with the browser in the background counts toward the goal. The default goal is 30 minutes. Change it in **Settings** and check the last seven days in **Activity**.
+Scroll to the bottom of a site's settings to find **Timer for all spaces**. The session timer is shared across networks and defaults to **Off**. Choose 5, 10, 15, or 30 minutes to close the window automatically. Send any drafts before time runs out. The dashboard tracks progress toward a daily goal using only visits through Impulse Social. Time spent with the browser in the background counts toward the goal. The default goal is 30 minutes. Change it in **Settings** and check the last seven days in **Activity**.
 
 ## Android
 

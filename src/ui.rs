@@ -133,6 +133,10 @@ fn logo(i: usize) -> El {
         }
         7 => sh.rounded_rect([0.,0.,40.,40.],11.,Color::srgb(0x24354b))
             .fill_svg("M18 6 H23 V13 H29 V18 H23 V26 Q23 31 29 28 L30 33 Q16 38 16 26 V18 H12 V14 Q17 13 18 6Z",w),
+        8 => sh.fill_svg("M20 1 C-1 1 -5 23 7 32 L8 39 L15 35 C43 41 49 1 20 1Z", Color::srgb(0x1674fb))
+              .fill_svg("M6 24 L17 12 L24 17 L34 12 L23 25 L16 20Z",w),
+        9 => sh.rounded_rect([0.,0.,40.,40.],20.,Color::srgb(0x229ed9))
+              .fill_svg("M7 19 L31 9 Q33 8 32 12 L28 31 Q28 33 25 31 L18 25 Q17 24 19 22 L28 14 L15 23 L7 21 Q5 20 7 19Z",w),
         _ => sh
             .rounded_rect([0., 0., 40., 40.], 20., Color::srgb(0x1469ef))
             .fill_svg(
@@ -299,7 +303,7 @@ fn segments(values: &[u32], current: u32, goal: bool) -> El {
         }))
 }
 
-const DEST: [&[&str]; 8] = [
+const DEST: [&[&str]; SITES.len()] = [
     &["Direct", "Activity", "Search"],
     &["Subscriptions", "Watch later", "History"],
     &["Messages", "Saved", "Chat"],
@@ -308,6 +312,8 @@ const DEST: [&[&str]; 8] = [
     &["Search", "Activity", "Saved"],
     &["Inbox", "Following", "Search"],
     &["Inbox", "Likes", "Following"],
+    &["Chats", "Requests", "Archived"],
+    &["Web A", "Web K"],
 ];
 fn destination(s: &State, i: usize) -> &'static str {
     let d = DEST[i];
@@ -354,7 +360,10 @@ fn landing(s: &State) -> El {
             .child(row().w_full().gap(5.).child(button(0)).child(button(1)))
             .child(row().w_full().gap(5.).child(button(2)).child(button(3)))
     } else {
-        row().w_full().gap(5.).children((0..3).map(button))
+        row()
+            .w_full()
+            .gap(5.)
+            .children((0..choices.len()).map(button))
     }
 }
 fn preset_options(f: &crate::Options, k: usize) -> crate::Options {
@@ -439,6 +448,30 @@ fn knob(key: String, on: bool) -> El {
                 .absolute(if on { 24. } else { 4. }, 4.),
         )
 }
+
+#[derive(serde::Deserialize)]
+struct ControlGroup {
+    title: String,
+    items: Vec<ControlItem>,
+}
+#[derive(serde::Deserialize)]
+struct ControlItem {
+    key: String,
+    label: String,
+}
+type Catalog = std::collections::BTreeMap<String, Vec<ControlGroup>>;
+
+fn site_groups(site: usize) -> &'static [ControlGroup] {
+    static CONTROLS: std::sync::OnceLock<Catalog> = std::sync::OnceLock::new();
+    CONTROLS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("controls.json"))
+                .expect("invalid embedded controls.json")
+        })
+        .get(SITES[site])
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
 fn advanced(s: &State) -> El {
     let i = s.selected;
     let mut page = col()
@@ -493,6 +526,37 @@ fn advanced(s: &State) -> El {
                 ],
             ));
     }
+
+    for group in site_groups(i) {
+        let switches: Vec<_> = group
+            .items
+            .iter()
+            .map(|v| (v.key.as_str(), v.label.as_str()))
+            .collect();
+        page = page.child(advanced_group(s, &group.title, &switches));
+    }
+    if i >= 8 {
+        return page
+            .child(advanced_group(
+                s,
+                "Chats",
+                &[
+                    ("suggestions", "Hide suggested chats"),
+                    ("badges", "Hide notification badges"),
+                    ("clean_links", "Clean tracking from links"),
+                ],
+            ))
+            .child(advanced_group(
+                s,
+                "Media",
+                &[
+                    ("mute", "Start videos muted"),
+                    ("no_loop", "Stop video loops"),
+                    ("hide_images", "Hide images"),
+                    ("hide_video", "Hide videos"),
+                ],
+            ));
+    }
     page.child(advanced_group(
         s,
         "Discovery",
@@ -523,6 +587,27 @@ fn advanced(s: &State) -> El {
         ],
     ))
 }
+fn timer(s: &State) -> El {
+    col()
+        .w_full()
+        .gap(12.)
+        .child(title("Timer for all spaces"))
+        .child(segments(&[0, 5, 10, 15, 30], s.minutes, false))
+        .child(
+            label(
+                if s.minutes == 0 {
+                    "The browser stays open until you close it."
+                } else {
+                    "The browser closes when time runs out."
+                },
+                15.,
+                430.,
+                sub(),
+            )
+            .w_full()
+            .wrap(),
+        )
+}
 fn filters(s: &State) -> El {
     let site = s.selected;
     let f = &s.filters[site];
@@ -535,6 +620,8 @@ fn filters(s: &State) -> El {
         "Hide video posts",
         "Block video clips",
         "Hide video posts",
+        "",
+        "",
     ][site];
     let stories = [
         "Hide stories",
@@ -545,6 +632,8 @@ fn filters(s: &State) -> El {
         "Hide trending topics",
         "Hide stories",
         "Hide Radar",
+        "Hide stories",
+        "Hide stories",
     ][site];
     let ads = if cfg!(target_os = "android") {
         "Block ads"
@@ -575,43 +664,64 @@ fn filters(s: &State) -> El {
     }
     let heading = |t: &str| label(t, 16., 650., pine());
     let count = f.custom.lines().filter(|x| !x.trim().is_empty()).count();
-    col()
+    let panel = col()
         .w_full()
         .gap(12.)
-        .child(switch!(paused,"Pause all filters",10,0,1))
+        .child(switch!(paused, "Pause all filters", 10, 0, 1))
+        .child(detail(7, "advanced", "Advanced filters", f.advanced.len()))
         .child(heading("Open to"))
-        .child(landing(s))
-        .child(heading("Feeds and video"))
-        .child(
+        .child(landing(s));
+    let panel = if site >= 8 {
+        panel.child(heading("Chats and media")).child(
             col()
                 .w_full()
                 .gap(4.)
-                .child(switch!(short, short, 0, 0, 4))
-                .child(switch!(feed, "Hide home feed", 1, 1, 4))
-                .child(switch!(stories, stories, 6, 2, 4))
-                .child(switch!(autoplay, "Stop autoplay", 7, 3, 4)),
+                .child(switch!(stories, stories, 6, 0, 6))
+                .child(switch!(ads, "Block sponsored messages", 3, 1, 6))
+                .child(switch!(nav, "Hide discovery links", 8, 2, 6))
+                .child(switch!(autoplay, "Stop autoplay", 7, 3, 6))
+                .child(switch!(compact, "Shrink media", 9, 4, 6))
+                .child(switch!(gray, "Grayscale", 2, 5, 6)),
         )
-        .child(detail(7,"advanced","Advanced filters",f.advanced.len()))
-        .child(detail(6,"mute-list","Muted words and accounts",f.muted.lines().filter(|x|!x.trim().is_empty()).count()))
-        .child(detail(5,"custom","Custom rules",count))
-        .child(heading("Posts and reactions"))
-        .child(
-            col()
-                .w_full()
-                .gap(4.)
-                .child(switch!(ads, ads, 3, 0, 3))
-                .child(switch!(comments, "Hide comments", 4, 1, 3))
-                .child(switch!(counts, "Hide engagement counts", 5, 2, 3)),
-        )
-        .child(heading("Appearance"))
-        .child(
-            col()
-                .w_full()
-                .gap(4.)
-                .child(switch!(nav, "Hide navigation", 8, 0, 3))
-                .child(switch!(compact, "Shrink media", 9, 1, 3))
-                .child(switch!(gray, "Grayscale", 2, 2, 3)),
-        )
+    } else {
+        let muted = f.muted.lines().filter(|x| !x.trim().is_empty()).count();
+        panel
+            .child(heading("Feeds and video"))
+            .child(
+                col()
+                    .w_full()
+                    .gap(4.)
+                    .child(switch!(short, short, 0, 0, 4))
+                    .child(switch!(feed, "Hide home feed", 1, 1, 4))
+                    .child(switch!(stories, stories, 6, 2, 4))
+                    .child(switch!(autoplay, "Stop autoplay", 7, 3, 4)),
+            )
+            .child(detail(6, "mute-list", "Muted words and accounts", muted))
+            .child(heading("Posts and reactions"))
+            .child(
+                col()
+                    .w_full()
+                    .gap(4.)
+                    .child(switch!(ads, ads, 3, 0, 3))
+                    .child(switch!(comments, "Hide comments", 4, 1, 3))
+                    .child(switch!(counts, "Hide engagement counts", 5, 2, 3)),
+            )
+            .child(heading("Appearance"))
+            .child(
+                col()
+                    .w_full()
+                    .gap(4.)
+                    .child(switch!(nav, "Hide navigation", 8, 0, 3))
+                    .child(switch!(compact, "Shrink media", 9, 1, 3))
+                    .child(switch!(gray, "Grayscale", 2, 2, 3)),
+            )
+    };
+    let panel = if s.page == 3 {
+        panel.child(timer(s))
+    } else {
+        panel
+    };
+    panel.child(detail(5,"custom","Custom rules",count))
         .child(heading("Playback speed"))
         .child(row().w_full().gap(4.).children([75,100,125,150,200].into_iter().map(|v|{
             choice(format!("speed-{v}"),&format!("{}×",v as f32/100.),f.speed==v)
@@ -707,7 +817,7 @@ fn settings(s: &State) -> El {
         )
         .child(title("Filters by space"))
         .child(col().w_full().gap(6.).children((0..2).map(|r| {
-            row().w_full().gap(6.).children((r * 4..r * 4 + 4).map(|i| {
+            row().w_full().gap(6.).children((r * 5..r * 5 + 5).map(|i| {
                 tap(
                     el().h(64.)
                         .grow(1.)
@@ -769,24 +879,7 @@ fn session(s: &State) -> El {
                 )),
         )
     } else {
-        panel
-            .child(title("Timer for all spaces"))
-            .child(segments(&[0, 5, 10, 15, 30], s.minutes, false))
-            .child(
-                label(
-                    if s.minutes == 0 {
-                        "The browser stays open until you close it."
-                    } else {
-                        "The browser closes when time runs out."
-                    },
-                    15.,
-                    430.,
-                    sub(),
-                )
-                .w_full()
-                .wrap(),
-            )
-            .child(filters(s))
+        panel.child(filters(s))
     };
     panel
 }
@@ -935,7 +1028,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if matches!(s.page, 5 | 6) {
         return root.child(custom(s, padding, keyboard > 0.));
     }
-    let mut body = col().w_full().gap(18.).px(padding).py(20.).child(header(s));
+    let mut body = col().w_full().gap(18.).px(padding).pb(20.);
+    let root = if matches!(s.page, 3 | 7) {
+        root.child(col().w_full().px(padding).pt(16.).pb(14.).child(header(s)))
+    } else {
+        body = body.pt(20.).child(header(s));
+        root
+    };
     if !s.error.is_empty() {
         body = body.child(
             label(&s.error, 15., 550., Color::srgb(0xa62616))
@@ -1047,5 +1146,50 @@ mod tests {
         assert!(opts.advanced.contains("reels_rows"));
         assert!(!opts.advanced.contains("reels_tab"));
         assert!(opts.short);
+    }
+
+    #[test]
+    fn chat_spaces_offer_only_relevant_controls() {
+        for (site, destinations) in [(8, 3), (9, 2)] {
+            let mut state = State::default();
+            state.selected = site;
+            state.page = 3;
+            let mut rt = Runtime::new(state, view, (360., 1680.), Env::new(false, 2.));
+            rt.frame(0.);
+            for i in 0..destinations {
+                assert!(rt.find(&format!("landing-{i}")).is_some());
+            }
+            assert!(rt.find(&format!("landing-{destinations}")).is_none());
+            assert!(rt.find("mute-list").is_none());
+            assert!(rt.find(&format!("filter-{site}-0")).is_none());
+            assert!(rt.find(&format!("filter-{site}-1")).is_none());
+            let (x, y) = rt.find("advanced").unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+            assert_eq!(rt.state.page, 7);
+            assert!(rt.find("advanced-confirm_follow").is_none());
+            let key = &site_groups(site)[0].items[0].key;
+            let (x, y) = rt.find(&format!("advanced-{key}")).unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+            assert!(rt.state.filters[site].advanced.contains(key));
+        }
+    }
+    #[test]
+    fn each_site_has_named_controls_with_distinct_keys() {
+        for i in 0..SITES.len() {
+            let groups = site_groups(i);
+            assert!(!groups.is_empty(), "{}", SITES[i]);
+            let mut keys = std::collections::BTreeSet::new();
+            for g in groups {
+                assert!(!g.title.trim().is_empty() && !g.items.is_empty());
+                for item in &g.items {
+                    assert!(!item.label.trim().is_empty());
+                    assert!(!item.key.is_empty() && keys.insert(item.key.as_str()));
+                }
+            }
+        }
     }
 }

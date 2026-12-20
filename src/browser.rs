@@ -16,7 +16,7 @@ struct Site {
     hosts: &'static [&'static str],
 }
 
-const SITES: [Site; 8] = [
+const SITES: [Site; 10] = [
     Site {
         name: "Instagram",
         destinations: &[
@@ -131,6 +131,28 @@ const SITES: [Site; 8] = [
             "accounts.tumblr.com",
         ],
     },
+    Site {
+        name: "Messenger",
+        destinations: &[
+            "https://www.messenger.com/",
+            "https://www.messenger.com/requests/",
+            "https://www.messenger.com/archived/",
+        ],
+        hosts: &[
+            "www.messenger.com",
+            "messenger.com",
+            "m.messenger.com",
+            "www.facebook.com",
+            "m.facebook.com",
+            "facebook.com",
+            "accountscenter.facebook.com",
+        ],
+    },
+    Site {
+        name: "Telegram",
+        destinations: &["https://web.telegram.org/a/", "https://web.telegram.org/k/"],
+        hosts: &["web.telegram.org"],
+    },
 ];
 
 impl Site {
@@ -169,6 +191,8 @@ pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
         .expect("open browsing window");
 
     let mut options = serde_json::to_value(options).expect("serialize filter preferences");
+    options["controls"] =
+        serde_json::from_str(include_str!("controls.json")).expect("parse embedded filter catalog");
     options["site"] = destination.name.into();
     options["home"] = home.into();
     let view = WebViewBuilder::new_with_web_context(&mut context)
@@ -231,10 +255,25 @@ mod tests {
         for site in &SITES {
             for target in &SITES {
                 for url in target.destinations {
-                    assert_eq!(site.accepts(url), site.name == target.name);
+                    // Messenger and Facebook share sign-in and messaging redirects.
+                    let shared = matches!(
+                        (site.name, target.name),
+                        ("Messenger", "Facebook") | ("Facebook", "Messenger")
+                    );
+                    assert_eq!(site.accepts(url), site.name == target.name || shared);
                 }
             }
         }
+    }
+
+    #[test]
+    fn support_alternate_hosts_and_chat_redirects() {
+        let threads = &SITES[5];
+        assert!(threads.accepts("https://www.threads.net/search"));
+        assert!(threads.accepts("https://threads.net/activity"));
+        assert!(SITES[8].accepts("https://www.facebook.com/messages/t/42"));
+        assert!(!SITES[8].accepts("https://web.telegram.org/a/"));
+        assert!(!SITES[9].accepts("https://web.telegram.org.invalid/k/"));
     }
 
     #[test]

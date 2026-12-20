@@ -1,0 +1,317 @@
+{
+  "Threads": [
+    {
+      "title": "Navigation to hide",
+      "items": [
+        { "key": "threads_activity_badge", "label": "Activity badge", "css": "a[href^=\"/activity\"] :is([role=\"status\"], [aria-label*=\"unread\" i], [data-badge])" },
+        { "key": "threads_instagram", "label": "Instagram shortcut", "css": ":is(nav,header,[role=\"navigation\"]) a[href*=\"instagram.com/\"], a[aria-label=\"Instagram\" i]" },
+        { "key": "threads_compose", "label": "New thread button", "css": "[role=\"button\"][aria-label=\"Create\" i], button[aria-label=\"New thread\" i], [role=\"button\"]:has(svg[aria-label=\"Create\" i])" },
+        { "key": "threads_new_group", "label": "New group button", "css": "[aria-label=\"Create group\" i], [aria-label=\"New group chat\" i]" },
+        { "key": "threads_saved_tab", "label": "Saved shortcut", "css": "nav a[href^=\"/saved\"], [role=\"navigation\"] a[href^=\"/saved\"]" },
+        { "key": "threads_search_tab", "label": "Search shortcut", "css": ":is(nav,[role=\"navigation\"]) a[href^=\"/search\"]" }
+      ]
+    },
+    {
+      "title": "Feed extras to hide",
+      "items": [
+        { "key": "threads_ghost", "label": "Ghost post bubbles", "css": "[aria-label*=\"Ghost post\" i], [data-testid=\"ghost-post-bubble\"]" },
+        { "key": "threads_interests", "label": "Interest prompts", "css": "[aria-label=\"Choose your interests\" i], [aria-label=\"Select interests\" i], [data-testid=\"interest-picker\"]" },
+        { "key": "threads_alerts", "label": "Notification prompts", "css": "[aria-label^=\"Turn on notifications\" i], [aria-label^=\"Enable notifications\" i]" },
+        { "key": "threads_updates", "label": "New posts button", "css": "[aria-label=\"Show new posts\" i], [aria-label=\"New threads\" i]" },
+        { "key": "threads_topics", "label": "Topic links", "css": "[data-pressable-container] a[href^=\"/topic/\"], [data-pressable-container] a[href^=\"/search?q=%23\" i]" },
+        { "key": "threads_quotes", "label": "Quoted posts", "css": "[aria-label=\"Quoted post\" i], [data-testid=\"quoted-post\"], [data-pressable-container] [data-pressable-container]" }
+      ]
+    },
+    {
+      "title": "Post actions to hide",
+      "items": [
+        { "key": "threads_like", "label": "Like buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Like\" i],:has(svg[aria-label=\"Like\" i])), :is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Unlike\" i],:has(svg[aria-label=\"Unlike\" i]))" },
+        { "key": "threads_reply", "label": "Reply buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Reply\" i],:has(svg[aria-label=\"Reply\" i]))" },
+        { "key": "threads_repost", "label": "Repost buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Repost\" i],:has(svg[aria-label=\"Repost\" i])), :is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Remove repost\" i],:has(svg[aria-label=\"Remove repost\" i]))" },
+        { "key": "threads_share", "label": "Share buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Share\" i],:has(svg[aria-label=\"Share\" i])), :is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Send\" i],:has(svg[aria-label=\"Send\" i]))" },
+        { "key": "threads_follow", "label": "Follow buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Follow\" i],:has(svg[aria-label=\"Follow\" i]))" },
+        { "key": "threads_save", "label": "Save buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Save\" i],:has(svg[aria-label=\"Save\" i])), :is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Unsave\" i],:has(svg[aria-label=\"Unsave\" i]))" }
+      ]
+    },
+    {
+      "title": "Confirmations",
+      "items": [
+        { "key": "confirm_repost", "label": "Confirm reposts", "css": "" }
+      ]
+    }
+  ],
+  "Instagram": [
+    {
+      "title": "Profile details to hide",
+      "items": [
+        { "key": "instagram_highlights", "label": "Story highlights", "css": "[aria-label=\"Story highlights\" i], a[href^=\"/stories/highlights/\"]" },
+        { "key": "instagram_followers", "label": "Follower links", "css": "header :is(a[href$=\"/followers/\"],a[href$=\"/following/\"])" },
+        { "key": "instagram_tagged", "label": "Tagged tab", "css": "[role=\"tablist\"] a[href$=\"/tagged/\"]" },
+        { "key": "instagram_profile_reels", "label": "Profile Reels tab", "css": "[role=\"tablist\"] a[href$=\"/reels/\"]" },
+        { "key": "instagram_threads", "label": "Threads links", "css": "header a[href*=\"threads.net/\"],header a[href*=\"threads.com/\"]" }
+      ]
+    },
+    {
+      "title": "Post extras to hide",
+      "items": [
+        { "key": "instagram_partnership", "label": "Paid partnerships", "css": "article:has([aria-label*=\"paid partnership\" i])" },
+        { "key": "instagram_ai", "label": "AI-labeled posts", "css": "article:has([aria-label=\"AI info\" i]), article:has([aria-label=\"Made with AI\" i])" },
+        { "key": "instagram_follow", "label": "Follow buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Follow\" i],:has(svg[aria-label=\"Follow\" i]))" },
+        { "key": "instagram_like", "label": "Like buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Like\" i],:has(svg[aria-label=\"Like\" i])), :is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Unlike\" i],:has(svg[aria-label=\"Unlike\" i]))" },
+        { "key": "instagram_save", "label": "Save buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Save\" i],:has(svg[aria-label=\"Save\" i])), :is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Unsave\" i],:has(svg[aria-label=\"Unsave\" i]))" },
+        { "key": "instagram_gif", "label": "GIF replies", "css": "article ul img[src*=\"giphy.com/\"], [aria-label=\"Comments\" i] img[alt*=\"GIF\" i]" }
+      ]
+    },
+    {
+      "title": "Inbox extras to hide",
+      "items": [
+        { "key": "instagram_notes", "label": "Notes", "css": "[aria-label=\"Notes\" i], [aria-label^=\"Leave a note\" i]" },
+        { "key": "instagram_meta_ai", "label": "Meta AI shortcuts", "css": "[aria-label^=\"Ask Meta AI\" i], a[href^=\"/ai/\"]" },
+        { "key": "instagram_calls", "label": "Call buttons", "css": "header :is([aria-label=\"Audio call\" i],[aria-label=\"Video call\" i]), [role=\"button\"]:has(svg[aria-label$=\" call\" i])" },
+        { "key": "instagram_new_message", "label": "New message button", "css": "[aria-label=\"New message\" i], [role=\"button\"]:has(svg[aria-label=\"New message\" i])" }
+      ]
+    }
+  ],
+  "YouTube": [
+    {
+      "title": "Player extras to hide",
+      "items": [
+        { "key": "youtube_end_cards", "label": "End screen cards", "css": ".ytp-ce-element, .ytp-endscreen-content, .ytp-videowall-still" },
+        { "key": "youtube_info", "label": "Info cards", "css": ".ytp-cards-button, .ytp-cards-teaser" },
+        { "key": "youtube_watermark", "label": "Channel watermark", "css": ".ytp-watermark" },
+        { "key": "youtube_next", "label": "Next video button", "css": ".ytp-next-button, button[aria-label=\"Next video\" i]" },
+        { "key": "youtube_chat", "label": "Live chat", "css": "ytd-live-chat-frame, ytm-live-chat-frame, #chat-container" }
+      ]
+    },
+    {
+      "title": "Video details to hide",
+      "items": [
+        { "key": "youtube_merch", "label": "Product shelves", "css": "ytd-product-list-renderer, ytd-product-shelf-renderer, ytm-product-shelf-renderer" },
+        { "key": "youtube_description", "label": "Description", "css": "ytd-watch-metadata #description, ytm-expandable-video-description-body-renderer" },
+        { "key": "youtube_subscribe", "label": "Subscribe buttons", "css": "ytd-subscribe-button-renderer, ytm-subscribe-button-renderer, yt-subscribe-button-view-model" },
+        { "key": "youtube_join", "label": "Membership buttons", "css": "ytd-sponsor-button-renderer, ytm-sponsor-button-renderer" },
+        { "key": "youtube_share", "label": "Share buttons", "css": ":is(button,[role=\"button\"])[aria-label=\"Share\" i]" }
+      ]
+    },
+    {
+      "title": "Feed items to hide",
+      "items": [
+        { "key": "youtube_mixes", "label": "Mix playlists", "css": "ytd-radio-renderer, ytm-radio-renderer, ytd-rich-item-renderer:has(a[href*=\"list=RD\"])" },
+        { "key": "youtube_posts", "label": "Community posts", "css": "ytd-backstage-post-thread-renderer, ytd-post-renderer, ytm-backstage-post-thread-renderer" },
+        { "key": "youtube_upcoming", "label": "Upcoming streams", "css": "ytd-rich-item-renderer:has([overlay-style=\"UPCOMING\"]), ytd-upcoming-event-data-renderer" },
+        { "key": "youtube_chips", "label": "Topic chips", "css": "ytd-feed-filter-chip-bar-renderer, ytm-feed-filter-chip-bar-renderer" },
+        { "key": "youtube_watched", "label": "Previously watched videos", "css": ":is(ytd-rich-item-renderer,ytd-video-renderer,ytm-video-with-context-renderer):has(:is(ytd-thumbnail-overlay-resume-playback-renderer,yt-thumbnail-overlay-progress-bar-view-model))" }
+      ]
+    }
+  ],
+  "Reddit": [
+    {
+      "title": "Post types to hide",
+      "items": [
+        { "key": "reddit_polls", "label": "Poll posts", "css": "shreddit-post[post-type=\"poll\"],shreddit-post:has(shreddit-poll)" },
+        { "key": "reddit_galleries", "label": "Galleries", "css": "shreddit-post[post-type=\"gallery\"],shreddit-post:has(gallery-carousel)" },
+        { "key": "reddit_links", "label": "Link posts", "css": "shreddit-post[post-type=\"link\"],.thing.link:not(.self)" },
+        { "key": "reddit_images", "label": "Image posts", "css": "shreddit-post[post-type=\"image\"]" },
+        { "key": "reddit_pinned", "label": "Pinned posts", "css": "shreddit-post[pinned],.thing.stickied" },
+        { "key": "reddit_locked", "label": "Locked posts", "css": "shreddit-post[locked],.thing.locked" }
+      ]
+    },
+    {
+      "title": "Post details to hide",
+      "items": [
+        { "key": "reddit_flair", "label": "Post flair", "css": "shreddit-post [slot=\"post-flair\"], .linkflairlabel" },
+        { "key": "reddit_user_flair", "label": "User flair", "css": "shreddit-comment [slot=\"author-flair\"], .comment .flair" },
+        { "key": "reddit_awards", "label": "Awards", "css": "award-button, shreddit-award-button, .awardings-bar" },
+        { "key": "reddit_share", "label": "Share buttons", "css": "shreddit-share-button, .share-button" },
+        { "key": "reddit_join", "label": "Join buttons", "css": "shreddit-join-button, community-join-row, .subscribe-button" }
+      ]
+    },
+    {
+      "title": "Side panels to hide",
+      "items": [
+        { "key": "reddit_recent", "label": "Recent posts", "css": "recent-posts, shreddit-recent-pages, [data-testid=\"recent-posts\"]" },
+        { "key": "reddit_rules", "label": "Community rules", "css": "community-rules, [data-testid=\"community-rules\"]" },
+        { "key": "reddit_games", "label": "Games shortcuts", "css": ":is(nav,aside) a[href^=\"/games/\"]" }
+      ]
+    }
+  ],
+  "Facebook": [
+    {
+      "title": "Facebook extras to hide",
+      "items": [
+        { "key": "facebook_meta_ai", "label": "Meta AI shortcuts", "css": "a[href^=\"/ai/\"],a[href*=\"meta.ai/\"][role=\"link\"], [aria-label^=\"Ask Meta AI\" i]" },
+        { "key": "facebook_create", "label": "Create menu", "css": "[role=\"banner\"] [aria-label=\"Create\" i]" },
+        { "key": "facebook_video_calls", "label": "Call buttons", "css": "[aria-label=\"Start a video call\" i], [aria-label=\"Start an audio call\" i]" },
+        { "key": "facebook_fundraisers", "label": "Fundraisers", "css": "a[href^=\"/fundraisers/\"], [data-pagelet*=\"Fundraiser\"]" },
+        { "key": "facebook_saved", "label": "Saved shortcut", "css": "[role=\"navigation\"] a[href^=\"/saved\"]" },
+        { "key": "facebook_climate", "label": "Weather panel", "css": "[data-pagelet*=\"Weather\"], [aria-label=\"Weather\" i]" }
+      ]
+    }
+  ],
+  "Pinterest": [
+    {
+      "title": "Pin types to hide",
+      "items": [
+        { "key": "pinterest_ai", "label": "AI-labeled pins", "css": "[data-test-id=\"pin\"]:has(:is([aria-label*=\"AI modified\" i],[aria-label*=\"AI-generated\" i],[data-test-id=\"ai-label\"]))" },
+        { "key": "pinterest_products", "label": "Product pins", "css": "[data-test-id=\"pin\"]:has(:is([data-test-id=\"price\"],[data-test-id=\"product-pin\"],[aria-label^=\"Shop \" i]))" },
+        { "key": "pinterest_carousels", "label": "Carousel pins", "css": "[data-test-id=\"pin\"]:has([data-test-id=\"carousel\"])" }
+      ]
+    },
+    {
+      "title": "Pin details to hide",
+      "items": [
+        { "key": "pinterest_title", "label": "Pin titles", "css": "[data-test-id=\"pin-title\"],[data-test-id=\"closeup-title\"]" },
+        { "key": "pinterest_description", "label": "Pin descriptions", "css": "[data-test-id=\"pin-description\"],[data-test-id=\"closeup-description\"]" },
+        { "key": "pinterest_author", "label": "Creator names", "css": "[data-test-id=\"pin-creator\"], [data-test-id=\"creator-name\"], [data-test-id=\"pinUser\"]" },
+        { "key": "pinterest_visual", "label": "Visual search buttons", "css": "[data-test-id=\"visual-search-button\"],[aria-label=\"Visual search\" i]" },
+        { "key": "pinterest_save", "label": "Save buttons", "css": "[data-test-id=\"pin-save-button\"], [data-test-id=\"save-button\"]" },
+        { "key": "pinterest_share", "label": "Share buttons", "css": "[data-test-id=\"share-button\"],[data-test-id=\"send-button\"]" }
+      ]
+    },
+    {
+      "title": "Discovery extras to hide",
+      "items": [
+        { "key": "pinterest_assistant", "label": "Assistant", "css": "[data-test-id=\"assistant\"], [aria-label=\"Pinterest Assistant\" i]" },
+        { "key": "pinterest_topics", "label": "Topic suggestions", "css": "[data-test-id=\"topic-pills\"],[data-test-id=\"guided-search-tokens\"]" },
+        { "key": "pinterest_boards", "label": "Suggested boards", "css": "[data-test-id=\"suggested-boards\"],[aria-label=\"Suggested boards\" i]" },
+        { "key": "pinterest_history", "label": "Recent searches", "css": "[data-test-id=\"recent-searches\"], [aria-label=\"Recent searches\" i]" },
+        { "key": "pinterest_surveys", "label": "Survey prompts", "css": "[data-test-id=\"survey\"],[aria-label=\"Survey\" i]" }
+      ]
+    }
+  ],
+  "TikTok": [
+    {
+      "title": "Video extras to hide",
+      "items": [
+        { "key": "tiktok_pinedrama", "label": "PineDrama links", "css": "a[href*=\"pinedrama\" i], [aria-label*=\"PineDrama\" i], [data-e2e*=\"pinedrama\" i]" },
+        { "key": "tiktok_photos", "label": "Photo posts", "css": "[data-e2e=\"recommend-list-item\"]:has(a[href*=\"/photo/\"]), [data-e2e=\"user-post-item\"]:has(a[href*=\"/photo/\"])" },
+        { "key": "tiktok_music", "label": "Sound links", "css": "[data-e2e=\"video-music\"], [data-e2e=\"browse-music\"], a[href^=\"/music/\"]" },
+        { "key": "tiktok_hashtags", "label": "Hashtags", "css": "[data-e2e=\"video-desc\"] a[href^=\"/tag/\"], [data-e2e=\"browse-video-desc\"] a[href^=\"/tag/\"]" },
+        { "key": "tiktok_description", "label": "Descriptions", "css": "[data-e2e=\"video-desc\"],[data-e2e=\"browse-video-desc\"]" },
+        { "key": "tiktok_effects", "label": "Effect links", "css": "[data-e2e=\"video-effect\"],a[href^=\"/effect/\"]" }
+      ]
+    },
+    {
+      "title": "Video actions to hide",
+      "items": [
+        { "key": "tiktok_follow", "label": "Follow buttons", "css": "[data-e2e=\"feed-follow\"],[data-e2e=\"browse-follow\"]" },
+        { "key": "tiktok_like", "label": "Like buttons", "css": "[data-e2e=\"like-icon\"],[data-e2e=\"browse-like-icon\"]" },
+        { "key": "tiktok_save", "label": "Save buttons", "css": "[data-e2e=\"favorite-icon\"], [data-e2e=\"browse-favorite-icon\"]" },
+        { "key": "tiktok_share", "label": "Share buttons", "css": "[data-e2e=\"share-icon\"],[data-e2e=\"browse-share-icon\"]" },
+        { "key": "tiktok_repost", "label": "Repost buttons", "css": "[data-e2e=\"repost-button\"],[aria-label=\"Repost\" i]" }
+      ]
+    },
+    {
+      "title": "Side panels to hide",
+      "items": [
+        { "key": "tiktok_search", "label": "Search suggestions", "css": "[data-e2e=\"search-sug-container\"],[data-e2e=\"search-suggest-list\"]" },
+        { "key": "tiktok_app", "label": "Get app prompts", "css": "[data-e2e=\"get-app\"],[data-e2e=\"get-app-button\"],[aria-label=\"Get TikTok app\" i]" },
+        { "key": "tiktok_creator", "label": "Creator tools", "css": "a[href^=\"/creator-center\"],a[href^=\"/tiktokstudio\"]" }
+      ]
+    },
+    {
+      "title": "Confirmations",
+      "items": [
+        { "key": "confirm_repost", "label": "Confirm reposts", "css": "" }
+      ]
+    }
+  ],
+  "Tumblr": [
+    {
+      "title": "Dashboard items to hide",
+      "items": [
+        { "key": "tumblr_reblogs", "label": "Reblogs", "css": "article:has([data-testid=\"reblog-header\"]),article[data-is-reblog=\"true\"]" },
+        { "key": "tumblr_photos", "label": "Photo posts", "css": "article[data-type=\"photo\"], article:has([data-testid=\"photoset\"])" },
+        { "key": "tumblr_text", "label": "Text posts", "css": "article[data-type=\"text\"], .post.is_text" },
+        { "key": "tumblr_tags", "label": "Hashtags", "css": "article a[href^=\"/tagged/\"],[data-testid=\"post-tags\"]" },
+        { "key": "tumblr_featured", "label": "Featured posts", "css": "[data-testid=\"featured-post\"],[aria-label=\"Featured posts\" i]" },
+        { "key": "tumblr_communities", "label": "Suggested communities", "css": "[data-testid=\"recommended-communities\"], [aria-label=\"Suggested communities\" i]" }
+      ]
+    },
+    {
+      "title": "Post actions to hide",
+      "items": [
+        { "key": "tumblr_blaze", "label": "Blaze promotions", "css": "[aria-label^=\"Blaze this\" i], a[href^=\"/blaze\"]" },
+        { "key": "tumblr_follow", "label": "Follow buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Follow\" i],:has(svg[aria-label=\"Follow\" i]))" },
+        { "key": "tumblr_like", "label": "Like buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Like\" i],:has(svg[aria-label=\"Like\" i])), :is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Unlike\" i],:has(svg[aria-label=\"Unlike\" i]))" },
+        { "key": "tumblr_reblog", "label": "Reblog buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Reblog\" i],:has(svg[aria-label=\"Reblog\" i]))" },
+        { "key": "tumblr_reply", "label": "Reply buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Reply\" i],:has(svg[aria-label=\"Reply\" i]))" },
+        { "key": "tumblr_share", "label": "Share buttons", "css": ":is(article,[role=\"article\"],[data-pressable-container]) :is(button,[role=\"button\"]):is([aria-label=\"Share\" i],:has(svg[aria-label=\"Share\" i]))" }
+      ]
+    },
+    {
+      "title": "Navigation to hide",
+      "items": [
+        { "key": "tumblr_foryou", "label": "For you tab", "css": "a[href^=\"/dashboard/for_you\"],[role=\"tab\"][aria-label=\"For you\" i]" },
+        { "key": "tumblr_community", "label": "Communities tab", "css": "nav a[href^=\"/communities\"]" },
+        { "key": "tumblr_notifications", "label": "Notifications tab", "css": "nav a[href^=\"/activity\"], [aria-label=\"Notifications\" i][role=\"link\"]" },
+        { "key": "tumblr_store", "label": "TumblrMart links", "css": "a[href^=\"/mart\"],a[href^=\"/tumblrmart\"]" }
+      ]
+    },
+    {
+      "title": "Confirmations",
+      "items": [
+        { "key": "confirm_repost", "label": "Confirm reblogs", "css": "" }
+      ]
+    }
+  ],
+  "Messenger": [
+    {
+      "title": "Chat list extras to hide",
+      "items": [
+        { "key": "messenger_meta_ai", "label": "Meta AI prompts", "css": "[aria-label^=\"Ask Meta AI\" i], [aria-label=\"Meta AI\" i][role=\"button\"],a[href^=\"/ai/\"]" },
+        { "key": "messenger_notes", "label": "Notes", "css": "[aria-label=\"Notes\" i],[aria-label^=\"Leave a note\" i]" },
+        { "key": "messenger_active", "label": "Active contacts strip", "css": "[aria-label=\"Active contacts\" i],[aria-label=\"Active people\" i]" },
+        { "key": "messenger_requests", "label": "Requests shortcut", "css": "a[href^=\"/requests\"],a[href^=\"/messages/requests\"]" },
+        { "key": "messenger_archive", "label": "Archived shortcut", "css": "a[href^=\"/archived\"],a[href^=\"/messages/archived\"]" },
+        { "key": "messenger_marketplace", "label": "Marketplace shortcut", "css": "a[href^=\"/marketplace\"],a[href^=\"/messages/marketplace\"]" },
+        { "key": "messenger_groups", "label": "Community chats", "css": "[aria-label=\"Community chats\" i],a[href^=\"/community_chats\"]" }
+      ]
+    },
+    {
+      "title": "Chat tools to hide",
+      "items": [
+        { "key": "messenger_audio", "label": "Audio call button", "css": "[aria-label=\"Start an audio call\" i],[aria-label=\"Start a voice call\" i],[aria-label=\"Audio call\" i]" },
+        { "key": "messenger_video", "label": "Video call button", "css": "[aria-label=\"Start a video call\" i],[aria-label=\"Video call\" i]" },
+        { "key": "messenger_gifs", "label": "GIF picker", "css": "[aria-label^=\"Choose a GIF\" i], [aria-label=\"GIF\" i][role=\"button\"]" },
+        { "key": "messenger_stickers", "label": "Sticker picker", "css": "[aria-label^=\"Choose a sticker\" i],[aria-label=\"Stickers\" i][role=\"button\"]" },
+        { "key": "messenger_emoji", "label": "Emoji picker", "css": "[aria-label=\"Choose an emoji\" i],[aria-label=\"Insert an emoji\" i]" },
+        { "key": "messenger_voice", "label": "Voice recording button", "css": "[aria-label^=\"Record a voice\" i], [aria-label^=\"Send a voice\" i]" },
+        { "key": "messenger_quick", "label": "Quick Like button", "css": "[aria-label=\"Send a Like\" i],[aria-label=\"Send a thumbs up\" i]" },
+        { "key": "messenger_info", "label": "Chat details panel", "css": "[aria-label=\"Conversation information\" i][role=\"complementary\"],[aria-label=\"Chat details\" i][role=\"complementary\"]" }
+      ]
+    }
+  ],
+  "Telegram": [
+    {
+      "title": "Chat list extras to hide",
+      "items": [
+        { "key": "telegram_premium", "label": "Premium promotions", "css": ".premium-promo, .premium-banner, [aria-label=\"Telegram Premium\" i]" },
+        { "key": "telegram_stars", "label": "Stars shortcuts", "css": "[aria-label=\"My Stars\" i], .stars-balance, .StarsBalance" },
+        { "key": "telegram_apps", "label": "Popular mini apps", "css": ".popular-apps, .PopularApps, [aria-label=\"Popular Apps\" i]" },
+        { "key": "telegram_folders", "label": "Folder counters", "css": ".folder-tabs .badge, .folders-tabs .badge, .ChatFolders .badge, .ChatFolders .Badge" },
+        { "key": "telegram_archived", "label": "Archived chats row", "css": ".ArchivedChats, .archived-chats, .chatlist-chat-archived" },
+        { "key": "telegram_contacts", "label": "Contacts list", "css": ".contacts-container,.ContactsList, .chatlist-contacts" }
+      ]
+    },
+    {
+      "title": "Chat extras to hide",
+      "items": [
+        { "key": "telegram_pinned", "label": "Pinned message bar", "css": ".pinned-message, .PinnedMessage, .pinned-message-container" },
+        { "key": "telegram_translate", "label": "Translate bar", "css": ".translate-chat, .ChatTranslate, .TranslationBar" },
+        { "key": "telegram_reactions", "label": "Reaction rows", "css": ".bubble .reactions, .Message .Reactions, reactions-element" },
+        { "key": "telegram_stickers", "label": "Greeting stickers", "css": ".GreetingSticker, .greeting-sticker, .chat-empty-sticker" },
+        { "key": "telegram_preview", "label": "Link previews", "css": ".Message .WebPage, .bubble .webpage, .message .webpage" }
+      ]
+    },
+    {
+      "title": "Composer tools to hide",
+      "items": [
+        { "key": "telegram_voice", "label": "Voice recording button", "css": ".btn-record, .composer-wrapper [aria-label=\"Record voice message\" i], [title=\"Record voice message\" i]" },
+        { "key": "telegram_attach", "label": "Attachment button", "css": ".btn-attach, .AttachMenu, [aria-label=\"Attach file\" i]" },
+        { "key": "telegram_emoji", "label": "Emoji picker", "css": ".btn-toggle-emoticons, .SymbolMenuButton, [aria-label=\"Open emoji panel\" i]" },
+        { "key": "telegram_send_as", "label": "Send as button", "css": ".send-as-peer, .SendAsMenu, [aria-label=\"Send as\" i]" }
+      ]
+    }
+  ]
+}
