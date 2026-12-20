@@ -21,3 +21,11 @@ Debug builds check Rune button sizes on layout changes. Android also checks the 
 Run `cargo test --bin impulse-social` for the built-in palette contrast checks and mobile navigation tests. The Android project bundles Dark Reader 4.9.105 from the npm package `darkreader` under `android/app/src/main/assets/darkreader`. Keep its license with the script when updating.
 
 Keep changes focused. Use Conventional Commits, for example `fix(filters): preserve subscription links`. Include the OS version, WebView version, and checks you ran when reporting a problem or submitting a change. Keep signing credentials, generated binaries, local SDK paths, and IDE settings out of commits.
+
+## Android releases
+
+Every push to `main`, including a pull request merge, queues a [release build](.github/workflows/android.yml). Pull requests and manual runs only test and package an unsigned APK. The signing job runs in the upstream repository's `release` environment, restricted to the `main` branch. It receives only the unsigned artifact and checks the signing certificate before attesting and publishing the APK.
+
+The first release uses the version in Cargo.toml. Later releases increment the minor version when the changes include a `feat:` or scoped feature commit, otherwise the patch version. Add a `Release-As: major` trailer to the pushed tip for a major release. Android's version code counts first-parent commits. Keep release tags and mainline history intact. Rerun failed jobs on the original push to retry a failed release.
+
+Maintainers must preserve the original signing key. The environment secrets are `ANDROID_KEYSTORE` (base64 PKCS#12 with alias `impulse-social`) and `ANDROID_PASSWORD` (the shared store and key password). Store a secure recovery copy outside GitHub. Never send signing credentials to pull request builds.

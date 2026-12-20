@@ -133,7 +133,16 @@ Scroll to the bottom of a site's settings to find **Timer for all spaces**. The 
 
 ## Android
 
-Use an ARM64 or x86-64 device running Android 8.0 (API 26) or newer with Android System WebView. If you already have a debug APK, install it on a connected test device with `adb -s SERIAL install -r app-debug.apk`, replacing `SERIAL` with its ID from `adb devices`.
+Use an ARM64 or x86-64 device running Android 8.0 (API 26) or newer with Android System WebView. Download **impulse-social-android-universal.apk** from the [latest release](https://github.com/ahnafnafee/impulse-social/releases/latest) and open it on your device. You can install a new signed release over an older signed release. Debug builds use a different signing key. Uninstalling a debug build clears local profiles and settings.
+
+To verify a download, compare its SHA-256 digest with the release's `SHA256SUMS`. With Android SDK Build Tools and GitHub CLI on your path, run the following commands from the download folder.
+
+```sh
+apksigner verify --print-certs impulse-social-android-universal.apk
+gh attestation verify impulse-social-android-universal.apk --repo ahnafnafee/impulse-social
+```
+
+The signing certificate's SHA-256 fingerprint is `bf190023294031f406fc824582ae532e58e1019d81bc226a1010a1f13da7390e`.
 
 ### Build from source on Windows
 

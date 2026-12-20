@@ -7,7 +7,7 @@
 **Keep the chats. Skip the scroll.**<br>
 Open messages and subscriptions directly. Hide feeds, short videos, and ads on your device. Free and open source.
 
-[![Build for Android][android-badge]](#android)
+[![Download Android APK][android-badge]](https://github.com/ahnafnafee/impulse-social/releases/latest/download/impulse-social-android-universal.apk)
 [![Run on Windows][windows-badge]](#windows)
 
 [Quick start](#quick-start) · [Supported sites](#supported-sites) · [Features](#features) · [Screenshots](#screenshots) · [User guide](docs/user-guide.md) · [Contributing](#contributing)
@@ -21,11 +21,11 @@ Open messages and subscriptions directly. Hide feeds, short videos, and ads on y
 
 ## Quick start
 
-Build from source in PowerShell on Windows. Install Rustup, the MSVC C++ build tools, and a Windows SDK. Run the commands from the repository root.
-
 ### Android
 
-[Set up the Android toolchain](docs/user-guide.md#build-from-source-on-windows), then build the debug APK for ARM64 phones and x86-64 emulators.
+[Download the latest signed APK](https://github.com/ahnafnafee/impulse-social/releases/latest/download/impulse-social-android-universal.apk) for Android 8.0 or later on ARM64 and x86-64. [Releases](https://github.com/ahnafnafee/impulse-social/releases) include checksums and build provenance. Debug installations use a different signing key. [Installation and verification](docs/user-guide.md#android)
+
+To build a debug APK on Windows, [set up the Android toolchain](docs/user-guide.md#build-from-source-on-windows) and run these commands in PowerShell from the repository root.
 
 ```powershell
 rustup target add x86_64-linux-android aarch64-linux-android
@@ -33,9 +33,11 @@ rustup target add x86_64-linux-android aarch64-linux-android
 .\android\gradlew.bat -p android assembleDebug
 ```
 
-Install `android\app\build\outputs\apk\debug\app-debug.apk` on a device running Android 8.0 or newer. [Installation and signing](docs/user-guide.md#android)
+The debug APK is at `android\app\build\outputs\apk\debug\app-debug.apk`.
 
 ### Windows
+
+Install Rustup, the MSVC C++ build tools, and a Windows SDK. Run the build commands in PowerShell from the repository root.
 
 Install the Microsoft Edge WebView2 Runtime, then run the desktop app.
 
@@ -89,7 +91,7 @@ If a filter misses a post or hides a message, include the site, platform, and st
 
 [Contributor guide](CONTRIBUTING.md) · [Star on GitHub][stars-link] · [Back to top](#readme-top)
 
-[android-badge]: https://img.shields.io/badge/Android-006B51?logo=android&logoColor=white&style=for-the-badge
+[android-badge]: https://img.shields.io/badge/Download_APK-006B51?logo=android&logoColor=white&style=for-the-badge
 [windows-badge]: https://img.shields.io/badge/Windows-203B35?style=for-the-badge
 [license-badge]: https://img.shields.io/badge/license-MIT-006B51?style=flat-square
 [stars-badge]: https://img.shields.io/github/stars/ahnafnafee/impulse-social?style=flat-square

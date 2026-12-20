@@ -1,0 +1,156 @@
+name: Build and release Android
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: impulse-android-${{ github.ref }}
+  queue: max
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      code: ${{ steps.plan.outputs.code }}
+      previous: ${{ steps.plan.outputs.previous }}
+      current: ${{ steps.plan.outputs.current }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan release version
+        id: plan
+        run: python3 .github/version.py
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Test website filters
+        run: node --test tests/filter.test.cjs
+      - name: Install pinned Rust and Android targets
+        run: rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Android SDK and NDK
+        run: |
+          bin="$ANDROID_HOME/ndk/29.0.13599879/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" || ! -x "$bin/aarch64-linux-android26-clang" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.13599879'
+          fi
+          echo "NDK_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Compile both Rune libraries
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: s
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android26-clang"
+          cargo build --locked --lib --release --target aarch64-linux-android --target x86_64-linux-android
+          lib=libimpulse_social.so
+          dest=android/app/src/main/jniLibs
+          install -Dm644 "target/aarch64-linux-android/release/$lib" "$dest/arm64-v8a/$lib"
+          install -Dm644 "target/x86_64-linux-android/release/$lib" "$dest/x86_64/$lib"
+      - name: Run Android tests and package unsigned APK
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          CODE: ${{ steps.plan.outputs.code }}
+        run: |
+          ./android/gradlew -p android --no-daemon testDebugUnitTest assembleRelease -PimpulseVersion="$VERSION" -PimpulseCode="$CODE"
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='org.impulse.social' versionCode='$CODE' versionName='$VERSION'" "$RUNNER_TEMP/badging"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for abi, machine in (("arm64-v8a", 183), ("x86_64", 62)):
+                  name = f"lib/{abi}/libimpulse_social.so"
+                  if archive.namelist().count(name) != 1:
+                      raise SystemExit(f"Expected one copy of {name}")
+                  with archive.open(name) as lib:
+                      header = lib.read(20)
+                  if header[:6] != b"\x7fELF\x02\x01" or header[16:20] != bytes((3, 0, machine, 0)):
+                      raise SystemExit(f"Invalid shared library for {abi}")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  release:
+    needs: android
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ahnafnafee/impulse-social' && needs.android.outputs.current == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: v${{ needs.android.outputs.version }}
+      PREVIOUS: ${{ needs.android.outputs.previous }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Android-unsigned
+          path: unsigned
+      - name: Check signing tools
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+      - name: Sign and verify the pinned Impulse certificate
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          STORE_PASS: ${{ secrets.ANDROID_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE" | tr -d '\r\n' | base64 -d > "$store"
+          export STORE_PASS="$(printf '%s' "$STORE_PASS" | tr -d '\r\n')"
+          unset KEYSTORE
+          mkdir -p dist
+          apk=dist/impulse-social-android-universal.apk
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --v4-signing-enabled false --ks "$store" --ks-key-alias impulse-social --ks-pass env:STORE_PASS --out "$apk" unsigned/app-release-unsigned.apk
+          "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/cert"
+          grep -Fix 'Signer #1 certificate SHA-256 digest: bf190023294031f406fc824582ae532e58e1019d81bc226a1010a1f13da7390e' "$RUNNER_TEMP/cert"
+          unzip -tq "$apk"
+          cd dist
+          sha256sum impulse-social-android-universal.apk > SHA256SUMS
+      - name: Attest the signed APK
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: dist/impulse-social-android-universal.apk
+      - name: Publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" dist/provenance.sigstore.json
+          notes="$RUNNER_TEMP/notes.md"
+          echo 'Download **impulse-social-android-universal.apk** for Android 8.0 or later on ARM64 and x86-64. Install over an earlier signed release to keep your settings. Debug builds use a different signing key and cannot be upgraded in place.' > "$notes"
+          args=()
+          if [[ -n "$PREVIOUS" ]]; then args+=(--notes-start-tag "$PREVIOUS"); fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Impulse Social $TAG" --notes-file "$notes" --generate-notes "${args[@]}" --latest \
+            dist/impulse-social-android-universal.apk dist/SHA256SUMS dist/provenance.sigstore.json
