@@ -1,6 +1,7 @@
 package org.impulse.social
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -63,6 +64,12 @@ internal class Site(val name: String, paths: List<String>, vararg allowed: Strin
     }.getOrDefault(false)
 
     val origins = hosts.map { "https://$it" }.toSet()
+
+    // Profile 1 must keep the exact store name used before account switching.
+    fun profileName(number: Int): String {
+        require(number > 0)
+        return if (number == 1) name else "${name}_$number"
+    }
 }
 
 internal val sites = listOf(
@@ -97,15 +104,22 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
 
 @Suppress("DEPRECATION")
 class BrowserActivity : Activity() {
-    private lateinit var web: WebView
+    private var browser: WebView? = null
+    private lateinit var content: FrameLayout
+    private lateinit var progress: ProgressBar
+    private lateinit var cookies: CookieManager
     private lateinit var titleView: TextView
     private lateinit var clock: TextView
     private lateinit var notice: TextView
     private lateinit var site: Site
+    private val profiles by lazy { getSharedPreferences("profiles", MODE_PRIVATE) }
+    private var profile = 1
+    private var isolated = false
+    private lateinit var profileButton: TextView
     private var start = 0L
     private var limit = 0L
     private val ink = Color.rgb(15, 57, 47)
-    private val font by lazy { Typeface.createFromAsset(assets, "GoogleSans.ttf") }
+    private val font by lazy { BrowserRuntime.assets(this).font }
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     private fun elapsed() = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0) / 1000
 
@@ -119,12 +133,17 @@ class BrowserActivity : Activity() {
             val secs = if (limit > 0) limit - time else time
             clock.text = String.format(Locale.ROOT, "%d:%02d %s", secs / 60, secs % 60,
                 if (limit > 0) "left" else "elapsed")
-            clock.postDelayed(this, 500)
+            clock.postDelayed(this, 1000 - (SystemClock.elapsedRealtime() - start) % 1000)
         }
     }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // Ranchu can block the whole window in eglSwapBuffers. A software WebView
+        // layer alone still uses that path. Opt other devices in before attaching views.
+        if (Build.HARDWARE != "ranchu") {
+            window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        }
         val session = runCatching { JSONObject(intent.getStringExtra("session") ?: "") }.getOrNull()
         val selected = session?.optInt("site", -1) ?: -1
         if (selected !in sites.indices || session == null) {
@@ -132,17 +151,36 @@ class BrowserActivity : Activity() {
             return
         }
         site = sites[selected]
+        profile = profiles.getInt(site.name, 1)
         start = state?.getLong("start") ?: SystemClock.elapsedRealtime()
         limit = session.optLong("minutes", 0).coerceIn(0L, 180L) * 60
         val options = session.optJSONObject("options") ?: JSONObject()
+        buildLayout()
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { previous() }
+        }
+        // Give the native toolbar a frame before Chromium attaches the site profile.
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                content.post {
+                    if (!isFinishing && !isDestroyed) openSite(options, state)
+                }
+                return true
+            }
+        })
+    }
+
+    private fun openSite(options: JSONObject, state: Bundle?) {
         val landing = site.landing(options.optInt("landing", 0))
         options.put("site", site.name).put("home", landing)
         val filters = SessionFilters(options.optBoolean("paused"), options.optBoolean("ads"),
             options.optBoolean("autoplay", true), options.optString("custom"))
         val script = if (filters.enabled) {
-            val controls = assets.open("controls.json").bufferedReader().use { JSONObject(it.readText()) }
-            options.put("controls", controls)
-            val source = assets.open("filter.js").bufferedReader().use { it.readText() }
+            val bundle = BrowserRuntime.assets(this)
+            options.put("controls", bundle.controlsFor(site.name))
+            val source = bundle.source
             """
                 (() => {
                     if (window !== window.top || window.__impulseInstalled ||
@@ -155,10 +193,19 @@ class BrowserActivity : Activity() {
         val fixtureFile = filesDir.resolve("fixture.html")
         val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
 
-        web = WebView(this)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            WebViewCompat.setProfile(web, site.name)
+        val web = WebView(this)
+        browser = web
+        isolated = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        cookies = if (isolated) {
+            WebViewCompat.setProfile(web, site.profileName(profile))
+            WebViewCompat.getProfile(web).cookieManager
+        } else {
+            profile = 1
+            CookieManager.getInstance()
         }
+        profileButton.text = profile.toString()
+        profileButton.contentDescription = "Switch ${site.name} profile, currently $profile"
+        profileButton.isEnabled = true
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -169,11 +216,24 @@ class BrowserActivity : Activity() {
             blockNetworkLoads = fixture != null
         }
         // Let WebView show native confirmation dialogs. Default permission requests stay denied.
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                progress.progress = newProgress
+                progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+            }
+        }
         web.setDownloadListener { _, _, _, _, _ -> toast("Downloads are off in this browser.") }
         val early = filters.enabled && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (early) WebViewCompat.addDocumentStartJavaScript(web, script, site.origins)
         web.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (browser === view) {
+                    disposeBrowser()
+                    toast("The page stopped responding. Reopen the site to try again.")
+                    finish()
+                }
+                return true
+            }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 if (fixture == null && site.accepts(request.url.toString())) return false
@@ -203,7 +263,9 @@ class BrowserActivity : Activity() {
                 if (filters.enabled && !early) view.evaluateJavascript(script, null)
             }
             override fun onPageFinished(view: WebView, url: String) {
-                if (filters.enabled && site.accepts(url)) view.evaluateJavascript(script, null)
+                if (!site.accepts(url)) return
+                if (filters.enabled && !early) view.evaluateJavascript(script, null)
+                BrowserRuntime.persist(cookies)
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) showError("Could not load ${site.name}. Check your connection and reload.")
@@ -212,12 +274,33 @@ class BrowserActivity : Activity() {
                 if (request.isForMainFrame) showError("${site.name} returned ${response.statusCode}. Try reloading.")
             }
         }
-        buildLayout()
-        if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { previous() }
+        content.addView(web, 0, FrameLayout.LayoutParams(-1, -1))
+        val history = state?.takeIf { it.getInt("profile") == profile && it.getBoolean("isolated") == isolated }
+        if (fixture != null || history == null || web.restoreState(history) == null) web.loadUrl(landing)
+    }
+
+    private fun chooseProfile() {
+        if (!isolated) {
+            toast("Update Android System WebView to use separate profiles.")
+            return
         }
-        if (fixture != null || state == null || web.restoreState(state) == null) web.loadUrl(landing)
+        val countKey = "${site.name}.count"
+        val count = profiles.getInt(countKey, 1)
+        fun switchTo(number: Int) {
+            if (number == profile) return
+            profiles.edit().putInt(site.name, number).putInt(countKey, maxOf(count, number)).apply()
+            // Recreate the window so no history, pending requests or dialogs cross accounts.
+            recreate()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("${site.name} profiles")
+            .setSingleChoiceItems(Array(count) { "Profile ${it + 1}" }, profile - 1) { dialog, index ->
+                dialog.dismiss()
+                switchTo(index + 1)
+            }
+            .setPositiveButton("Add profile") { _, _ -> switchTo(count + 1) }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun label(size: Float) = TextView(this).apply {
@@ -265,7 +348,21 @@ class BrowserActivity : Activity() {
                 addView(titleView)
                 addView(clock, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(icon("Reload") { web.reload() })
+            profileButton = label(15f).apply {
+                text = profile.toString()
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                fontVariationSettings = "'wght' 650"
+                background = InsetDrawable(GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.rgb(198, 229, 217))
+                }, dp(8))
+                isEnabled = false
+                isFocusable = true
+                setOnClickListener { chooseProfile() }
+            }
+            addView(profileButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(icon("Reload") { browser?.reload() })
             addView(icon("End session") { finish() })
         }
         notice = label(15f).apply {
@@ -275,7 +372,14 @@ class BrowserActivity : Activity() {
         }
         root.addView(bar)
         root.addView(notice)
-        root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(ink)
+            progress = 5
+        }
+        content = FrameLayout(this).apply {
+            addView(this@BrowserActivity.progress, FrameLayout.LayoutParams(-1, dp(4), Gravity.TOP))
+        }
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
@@ -336,7 +440,8 @@ class BrowserActivity : Activity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     private fun previous() {
-        if (web.canGoBack()) web.goBack() else finish()
+        val web = browser
+        if (web != null && web.canGoBack()) web.goBack() else finish()
     }
 
     @Deprecated("For Android versions below 13")
@@ -344,22 +449,25 @@ class BrowserActivity : Activity() {
 
     override fun onSaveInstanceState(state: Bundle) {
         state.putLong("start", start)
-        if (::web.isInitialized) web.saveState(state)
+        state.putInt("profile", profile)
+        state.putBoolean("isolated", isolated)
+        if (profiles.getInt(site.name, 1) == profile) browser?.saveState(state)
         super.onSaveInstanceState(state)
     }
 
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) {
-            web.onResume()
+        if (::clock.isInitialized) {
+            browser?.onResume()
             clock.removeCallbacks(ticker)
             ticker.run()
         }
     }
 
     override fun onPause() {
-        if (::web.isInitialized) {
-            web.onPause()
+        if (::clock.isInitialized) {
+            browser?.onPause()
+            if (::cookies.isInitialized) BrowserRuntime.persist(cookies)
             clock.removeCallbacks(ticker)
             if (limit > 0 && !isFinishing) {
                 clock.postDelayed(ticker, ((limit - elapsed()) * 1000).coerceAtLeast(0L))
@@ -373,12 +481,16 @@ class BrowserActivity : Activity() {
         super.finish()
     }
 
+    private fun disposeBrowser() {
+        val web = browser ?: return
+        browser = null
+        content.removeView(web)
+        web.destroy()
+    }
+
     override fun onDestroy() {
-        if (::web.isInitialized) {
-            clock.removeCallbacks(ticker)
-            (web.parent as? ViewGroup)?.removeView(web)
-            web.destroy()
-        }
+        if (::clock.isInitialized) clock.removeCallbacks(ticker)
+        disposeBrowser()
         super.onDestroy()
     }
 }

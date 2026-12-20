@@ -64,6 +64,23 @@ function page(options) {
     return { ...elements, location, window, document, media, events, inject, advance(ms) { clock += ms; } };
 }
 
+test("the feed shield stops new playback without repeated document scans", () => {
+    const p = page({site: "Reddit", home: "https://www.reddit.com/message/inbox/", feed: true});
+    p.location.pathname = "/r/popular/";
+    p.events.tick();
+    assert.equal(p.media.paused, true);
+    p.document.querySelectorAll = () => assert.fail("unexpected document rescan");
+    p.events.tick();
+    p.media.paused = false;
+    p.events.playing({target: p.media});
+    assert.equal(p.media.paused, true);
+    p.location.pathname = "/message/inbox/";
+    p.events.tick();
+    p.media.paused = false;
+    p.events.playing({target: p.media});
+    assert.equal(p.media.paused, false);
+});
+
 for (const [site, home, clip, feed] of [
     ["Instagram", "https://www.instagram.com/direct/inbox/", "/reel/123", "/explore/"],
     ["YouTube", "https://www.youtube.com/feed/subscriptions", "/shorts/123", "/feed/trending"],

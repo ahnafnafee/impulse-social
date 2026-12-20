@@ -28,6 +28,12 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in ac
 
 The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune) and Google Sans. Browsing uses Android System WebView on Android and Wry with WebView2 on Windows.
 
+## Switch accounts on Android
+
+The subtitle under each site tells you which page opens first. Inside a site, tap the numbered circle beside Reload and choose **Add profile** to sign in to another account. Select **Profile 1** to return to your original sign-in. Each site remembers its last profile.
+
+Switching opens the starting page in a separate browser profile. Finish any drafts first. Cookies, local storage and browsing history stay separate. Filters and the session timer are shared across profiles for that site. If Android System WebView lacks profile support, switching is unavailable. A site can still expire its own sessions.
+
 ## Choose what to hide
 
 Tap the tune icon to change a site's switches or choose a preset. Feed-based sites start with filters for the home feed, short videos or video posts, and ads. [Messenger](#messenger) has chat controls instead. Presets apply only to features available for the selected site.

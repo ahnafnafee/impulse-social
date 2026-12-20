@@ -7,6 +7,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AdRulesTest {
+    @Test fun profileNamesPreserveExistingStoresAndSeparateAccounts() {
+        val stores = mutableSetOf<String>()
+        for (site in sites) {
+            assertEquals(site.name, site.profileName(1))
+            for (number in 1..12) assertTrue(stores.add(site.profileName(number)))
+        }
+    }
+
     @Test fun destinationsMatchSiteOrderAndStayInScope() {
         assertEquals(listOf("Instagram", "YouTube", "Reddit", "Facebook", "Pinterest",
             "Threads", "TikTok", "Tumblr", "Messenger"), sites.map { it.name })

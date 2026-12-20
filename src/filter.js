@@ -352,6 +352,10 @@ function installFocus(options) {
         dialog[data-impulse] > button::before,dialog[data-impulse] > button::after{content:none!important}
         dialog[data-impulse] > button:focus-visible{outline:3px solid #145e4e!important;outline-offset:3px!important}`;
     shield.dataset.impulse = "";
+    // Stop new playback behind the shield without rescanning the page every tick.
+    document.addEventListener("playing", event => {
+        if (shield.open && event.target instanceof HTMLMediaElement) event.target.pause();
+    }, true);
     const domain = new URL(home).hostname.replace(/^(www|m|old|chat)\./, "");
     const mainHost = ["www.", "m.", "old.", ""].some(prefix => location.hostname === prefix + domain)
         || (site === "Threads" && /^(www\.)?threads\.net$/.test(location.hostname));
@@ -378,10 +382,10 @@ function installFocus(options) {
             if (shield.ariaLabel !== message) shield.ariaLabel = message;
             if (!shield.open) {
                 shield.showModal();
+                document.querySelectorAll("video, audio").forEach(media => {
+                    if (!media.paused) media.pause();
+                });
             }
-            document.querySelectorAll("video, audio").forEach(media => {
-                if (!media.paused) media.pause();
-            });
         } else if (shield.open) {
             shield.close();
         }

@@ -248,10 +248,12 @@ fn budget(s: &State, width: f32) -> El {
 }
 fn home(s: &State, w: f32) -> El {
     let rows=(0..SITES.len()).map(|i|{
-        let open=tap(row().h(72.).px(8.).gap(16.).grow(1.).center_y().radius(20.),&format!("site-{i}"),SITES[i])
+        let target = destination(s, i);
+        let open=tap(row().h(72.).px(8.).gap(16.).grow(1.).center_y().radius(20.),&format!("site-{i}"),&format!("Open {} to {target}", SITES[i]))
             .on_press(move|s:&mut State|{s.selected=i;s.start();})
             .child(logo(i))
-            .child(col().grow(1.).gap(2.).child(label(SITES[i],19.,620.,ink())).child(label(destination(s,i),14.,450.,sub())));
+            .child(col().grow(1.).gap(2.).child(label(SITES[i],19.,620.,ink()))
+                .child(label(format!("Opens to {target}"),14.,450.,sub()).w_full().wrap()));
         let tune=tap(el().size(48.,48.).center().radius(24.).fill(soft()),&format!("tune-{i}"),&format!("{} filters and timer",SITES[i]))
             .on_press(move|s:&mut State|{s.selected=i;s.page=3;})
             .child(line("M3 7 H14 M20 7 H21 M3 17 H5 M11 17 H21 M14 7a3 3 0 1 1 6 0a3 3 0 1 1 -6 0 M5 17a3 3 0 1 1 6 0a3 3 0 1 1 -6 0",pine()));

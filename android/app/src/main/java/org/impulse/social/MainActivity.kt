@@ -2,6 +2,7 @@ package org.impulse.social
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -14,23 +15,26 @@ class MainActivity : RuneActivity() {
     private var startedAt = 0L
     private val request by lazy { File(filesDir, "session.json") }
 
-    // Rust publishes the request by atomic rename. Poll only while the dashboard
-    // is visible, and never accept browser configuration from external intents.
-    private val watch = object : Runnable {
-        override fun run() {
-            if (request.isFile) {
-                val session = request.readText()
-                if (request.delete()) {
-                    startedAt = SystemClock.elapsedRealtime()
-                    startActivityForResult(
-                        Intent(this@MainActivity, BrowserActivity::class.java)
-                            .putExtra("session", session),
-                        BROWSE
-                    )
-                    return
-                }
+    // Rust publishes a complete request by atomic rename into private storage.
+    private var watching = false
+    private val launch = Runnable {
+        if (watching && request.isFile) {
+            val session = request.readText()
+            if (request.delete()) {
+                startedAt = SystemClock.elapsedRealtime()
+                startActivityForResult(
+                    Intent(this, BrowserActivity::class.java).putExtra("session", session),
+                    BROWSE
+                )
             }
-            handler.postDelayed(this, 150)
+        }
+    }
+    @Suppress("DEPRECATION") // The File constructor requires API 29.
+    private val watch by lazy {
+        object : FileObserver(filesDir.absolutePath, FileObserver.MOVED_TO) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == "session.json") handler.post(launch)
+            }
         }
     }
 
@@ -38,15 +42,20 @@ class MainActivity : RuneActivity() {
         Os.setenv("IMPULSE_FILES", filesDir.absolutePath, true)
         super.onCreate(savedInstanceState)
         startedAt = savedInstanceState?.getLong("startedAt") ?: 0L
+        window.decorView.post { BrowserRuntime.warm(applicationContext) }
     }
 
     override fun onResume() {
         super.onResume()
-        handler.post(watch)
+        watching = true
+        watch.startWatching()
+        handler.post(launch) // Also consume requests published while paused.
     }
 
     override fun onPause() {
-        handler.removeCallbacks(watch)
+        watching = false
+        watch.stopWatching()
+        handler.removeCallbacks(launch)
         super.onPause()
     }
 
