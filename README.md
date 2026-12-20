@@ -47,7 +47,7 @@ cargo run --bin impulse-social --locked
 
 ## Supported sites
 
-Tap a site to open it. Use the tune icon beside its name to choose among 30 starting pages across 10 sites.
+Tap a site to open it. Use the tune icon beside its name to choose among 28 starting pages across nine sites.
 
 | Site | Default | Other starting pages |
 | --- | --- | --- |
@@ -60,15 +60,14 @@ Tap a site to open it. Use the tune icon beside its name to choose among 30 star
 | TikTok | Inbox | Following, Search |
 | Tumblr | Inbox | Likes, Following |
 | Messenger | Chats | Requests, Archived |
-| Telegram | Web A | Web K |
 
-Pinterest, Threads, TikTok, Tumblr, Messenger, and Telegram are experimental. Signed-in behavior may vary by account and WebView.
+Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in behavior may vary by account and WebView.
 
 ## Features
 
 - [Choose filters per site](docs/user-guide.md#choose-what-to-hide) for feeds, short videos, sponsored posts, comments, and autoplay.
 - [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs and Reels rows, or [tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
-- [Adjust Messenger and Telegram](docs/user-guide.md#messenger-and-telegram) to hide stories and sponsored messages or stop autoplay.
+- [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.
 - [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts), write CSS selectors, or block ad domains inside Android WebView.
 - [Set an optional timer](docs/user-guide.md#timer-and-daily-goal) and track seven days of activity against your daily goal.
 

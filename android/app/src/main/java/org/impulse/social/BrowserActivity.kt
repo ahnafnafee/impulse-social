@@ -86,7 +86,6 @@ internal val sites = listOf(
     Site("Messenger", listOf("/", "/requests/", "/archived/"),
         "www.messenger.com", "messenger.com", "m.messenger.com", "www.facebook.com",
         "facebook.com", "m.facebook.com", "accountscenter.facebook.com"),
-    Site("Telegram", listOf("/a/", "/k/"), "web.telegram.org")
 )
 
 internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, custom: String) {

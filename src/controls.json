@@ -281,37 +281,5 @@
         { "key": "messenger_info", "label": "Chat details panel", "css": "[aria-label=\"Conversation information\" i][role=\"complementary\"],[aria-label=\"Chat details\" i][role=\"complementary\"]" }
       ]
     }
-  ],
-  "Telegram": [
-    {
-      "title": "Chat list extras to hide",
-      "items": [
-        { "key": "telegram_premium", "label": "Premium promotions", "css": ".premium-promo, .premium-banner, [aria-label=\"Telegram Premium\" i]" },
-        { "key": "telegram_stars", "label": "Stars shortcuts", "css": "[aria-label=\"My Stars\" i], .stars-balance, .StarsBalance" },
-        { "key": "telegram_apps", "label": "Popular mini apps", "css": ".popular-apps, .PopularApps, [aria-label=\"Popular Apps\" i]" },
-        { "key": "telegram_folders", "label": "Folder counters", "css": ".folder-tabs .badge, .folders-tabs .badge, .ChatFolders .badge, .ChatFolders .Badge" },
-        { "key": "telegram_archived", "label": "Archived chats row", "css": ".ArchivedChats, .archived-chats, .chatlist-chat-archived" },
-        { "key": "telegram_contacts", "label": "Contacts list", "css": ".contacts-container,.ContactsList, .chatlist-contacts" }
-      ]
-    },
-    {
-      "title": "Chat extras to hide",
-      "items": [
-        { "key": "telegram_pinned", "label": "Pinned message bar", "css": ".pinned-message, .PinnedMessage, .pinned-message-container" },
-        { "key": "telegram_translate", "label": "Translate bar", "css": ".translate-chat, .ChatTranslate, .TranslationBar" },
-        { "key": "telegram_reactions", "label": "Reaction rows", "css": ".bubble .reactions, .Message .Reactions, reactions-element" },
-        { "key": "telegram_stickers", "label": "Greeting stickers", "css": ".GreetingSticker, .greeting-sticker, .chat-empty-sticker" },
-        { "key": "telegram_preview", "label": "Link previews", "css": ".Message .WebPage, .bubble .webpage, .message .webpage" }
-      ]
-    },
-    {
-      "title": "Composer tools to hide",
-      "items": [
-        { "key": "telegram_voice", "label": "Voice recording button", "css": ".btn-record, .composer-wrapper [aria-label=\"Record voice message\" i], [title=\"Record voice message\" i]" },
-        { "key": "telegram_attach", "label": "Attachment button", "css": ".btn-attach, .AttachMenu, [aria-label=\"Attach file\" i]" },
-        { "key": "telegram_emoji", "label": "Emoji picker", "css": ".btn-toggle-emoticons, .SymbolMenuButton, [aria-label=\"Open emoji panel\" i]" },
-        { "key": "telegram_send_as", "label": "Send as button", "css": ".send-as-peer, .SendAsMenu, [aria-label=\"Send as\" i]" }
-      ]
-    }
   ]
 }

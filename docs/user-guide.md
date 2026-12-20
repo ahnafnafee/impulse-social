@@ -23,15 +23,14 @@ Tap the tune icon beside a network. Under **Open to**, choose the page you want 
 | TikTok | Inbox | Following, Search |
 | Tumblr | Inbox | Likes, Following |
 | Messenger | Chats | Requests, Archived |
-| Telegram | Web A | Web K |
 
-Pinterest, Threads, TikTok, Tumblr, Messenger, and Telegram are experimental. Signed-in access to every destination has not been verified. A site may redirect to sign-in or offer a different page in its mobile layout.
+Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in access to every destination has not been verified. A site may redirect to sign-in or offer a different page in its mobile layout.
 
 The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune) and Google Sans. Browsing uses Android System WebView on Android and Wry with WebView2 on Windows.
 
 ## Choose what to hide
 
-Tap the tune icon to change a site's switches or choose a preset. Feed-based sites start with filters for the home feed, short videos or video posts, and ads. [Messenger and Telegram](#messenger-and-telegram) have chat controls instead. Presets apply only to features available for the selected site.
+Tap the tune icon to change a site's switches or choose a preset. Feed-based sites start with filters for the home feed, short videos or video posts, and ads. [Messenger](#messenger) has chat controls instead. Presets apply only to features available for the selected site.
 
 | Preset | Effect |
 | --- | --- |
@@ -84,16 +83,15 @@ Under **Tabs to hide**, choose Watch, Marketplace, Groups, Gaming, Friends, or N
 
 **Facebook extras to hide** includes Meta AI shortcuts, the Create menu, call buttons, fundraisers, the Saved shortcut, and the weather panel.
 
-### Messenger and Telegram
+### Messenger
 
-Choose **Messenger → Requests** to check message requests directly or **Archived** to reopen older conversations. Messenger may redirect through Facebook for sign-in. Telegram opens a web client. Select **Web A** or **Web K** under **Open to**.
+Choose **Messenger → Requests** to check message requests directly or **Archived** to reopen older conversations. Messenger may redirect through Facebook for sign-in.
 
 Use **Chats and media** to hide stories, sponsored messages, and discovery links. You can also stop autoplay, shrink media, or use grayscale. In **Advanced filters**, hide suggested chats and notification badges or start videos muted.
 
-- **Messenger** lets you hide Notes, Meta AI prompts, the active contacts strip, and individual shortcuts. In **Chat tools to hide**, choose the audio or video call button, media pickers, voice recording, Quick Like, or the details panel.
-- **Telegram** lets you hide mini apps, Premium promotions, folder counters, and the archived chats row. Turn off distractions inside a chat by hiding the pinned message bar, translation bar, reaction rows, or link previews. Attachment, recording, emoji, and Send as buttons have separate switches.
+**Messenger** lets you hide Notes, Meta AI prompts, the active contacts strip, and individual shortcuts. In **Chat tools to hide**, choose the audio or video call button, media pickers, voice recording, Quick Like, or the details panel.
 
-Both sites skip feed blocking and word or account matching. Custom CSS selectors still apply to the page and can hide parts of a conversation. If a chat looks incomplete, pause filters and reopen it.
+Messenger skips feed blocking and word or account matching. Custom CSS selectors still apply to the page and can hide parts of a conversation. If a chat looks incomplete, pause filters and reopen it.
 
 ### Muted words and accounts
 

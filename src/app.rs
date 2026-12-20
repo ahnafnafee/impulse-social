@@ -80,16 +80,16 @@ impl Default for Options {
     }
 }
 
-// Site order is part of the saved format. Extend old data only at the tail.
+// Site order is part of the saved format. Only the tail has changed between versions.
 fn expand_sites<T: Default, E: serde::de::Error>(
     mut entries: Vec<T>,
 ) -> Result<[T; SITES.len()], E> {
-    if matches!(entries.len(), 4 | 8) {
+    if matches!(entries.len(), 4 | 8 | 10) {
         entries.resize_with(SITES.len(), T::default);
     }
     entries
         .try_into()
-        .map_err(|_| E::custom("Expected four, eight, or ten sites"))
+        .map_err(|_| E::custom("Expected four, eight, nine, or ten sites"))
 }
 
 fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; SITES.len()], D::Error> {
@@ -123,7 +123,7 @@ fn editors() -> [rune::TextEdit; SITES.len()] {
     std::array::from_fn(|_| rune::TextEdit::new(""))
 }
 
-const SITES: [&str; 10] = [
+const SITES: [&str; 9] = [
     "Instagram",
     "YouTube",
     "Reddit",
@@ -133,7 +133,6 @@ const SITES: [&str; 10] = [
     "TikTok",
     "Tumblr",
     "Messenger",
-    "Telegram",
 ];
 
 #[derive(Default, Deserialize, Serialize)]
@@ -462,10 +461,6 @@ fn spec() -> rune::AppSpec<State> {
                 s.page = 3;
                 s.selected = 8;
             }),
-            ("telegram", |s| {
-                s.page = 3;
-                s.selected = 9;
-            }),
             ("running", |s| s.page = 4),
             ("custom", |s| s.page = 5),
             ("muted", |s| s.page = 6),
@@ -534,7 +529,7 @@ mod tests {
         });
         let mut s: State = serde_json::from_value(saved).unwrap();
         s.refresh("2026-01-05".parse().unwrap());
-        assert_eq!(s.today, [43, 9, 0, 12, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(s.today, [43, 9, 0, 12, 0, 0, 0, 0, 0]);
         assert_eq!(s.visits, 7);
         assert!(!s.filters[0].ads);
         assert_eq!(s.filters[0].custom, "aside");
@@ -552,14 +547,29 @@ mod tests {
         });
         let mut s: State = serde_json::from_value(saved).unwrap();
         s.refresh("2026-01-05".parse().unwrap());
-        assert_eq!(s.today, [43, 9, 0, 12, 7, 30, 2, 89, 0, 0]);
+        assert_eq!(s.today, [43, 9, 0, 12, 7, 30, 2, 89, 0]);
         assert_eq!(s.visits, 8);
         assert!(s.filters[7].advanced.contains("clean_links"));
         assert_eq!(s.filters[7].muted, "@quiet");
         assert_eq!(s.filters[7].speed, 125);
-        assert_eq!(SITES[8..], ["Messenger", "Telegram"]);
+        assert_eq!(SITES[8..], ["Messenger"]);
         assert_eq!(s.filters[8], Options::default());
-        assert_eq!(s.filters[9], Options::default());
+    }
+
+    #[test]
+    fn ten_site_state_keeps_the_first_nine_slots() {
+        let saved = serde_json::json!({
+            "goal":45, "minutes":5,
+            "days":{"2026-01-05":{"visits":4,"seconds":[1,2,3,4,5,6,7,8,9,100]}},
+            "filters":[{},{},{},{},{},{},{},{},{"landing":2},{"custom":".obsolete"}]
+        });
+        let mut s: State = serde_json::from_value(saved).unwrap();
+        s.refresh(NaiveDate::from_ymd_opt(2026, 1, 5).unwrap());
+        assert_eq!(s.today, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(s.week[6], 45);
+        assert_eq!(s.visits, 4);
+        assert_eq!(s.filters[8].landing, 2);
+        assert!(!serde_json::to_string(&s).unwrap().contains(".obsolete"));
     }
 
     #[test]
@@ -570,7 +580,7 @@ mod tests {
             s.days.insert(
                 today - Days::new(offset),
                 Day {
-                    seconds: [offset as u32, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+                    seconds: [offset as u32, 1, 0, 0, 0, 0, 0, 0, 0],
                     visits: 2,
                 },
             );
@@ -582,7 +592,7 @@ mod tests {
         s.goal = 45;
         s.filters[1].short = false;
         s.filters[8].paused = true;
-        s.filters[9].advanced.insert("related".into());
+        s.filters[8].advanced.insert("related".into());
         s.filters[7].speed = 125;
         s.filters[7].muted = "topics
 @username"

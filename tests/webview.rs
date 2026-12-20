@@ -22,7 +22,7 @@ window.addEventListener('load', () => {
     try {
         // :is() tolerates invalid alternatives. Parse each unwrapped selector list strictly
         // so a broken catalog entry fails the test instead of silently losing a filter.
-        if (Object.keys(window.fixtureControls).length !== 10) throw Error('missing site controls');
+        if (Object.keys(window.fixtureControls).length !== 9) throw Error('missing site controls');
         for (const [site, groups] of Object.entries(window.fixtureControls)) {
             for (const {items} of groups) {
                 for (const {key, css} of items) {

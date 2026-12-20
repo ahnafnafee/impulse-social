@@ -9,8 +9,8 @@ import org.junit.Test
 class AdRulesTest {
     @Test fun destinationsMatchSiteOrderAndStayInScope() {
         assertEquals(listOf("Instagram", "YouTube", "Reddit", "Facebook", "Pinterest",
-            "Threads", "TikTok", "Tumblr", "Messenger", "Telegram"), sites.map { it.name })
-        assertEquals(30, sites.sumOf { it.destinations.size })
+            "Threads", "TikTok", "Tumblr", "Messenger"), sites.map { it.name })
+        assertEquals(28, sites.sumOf { it.destinations.size })
         for (site in sites) {
             assertEquals(site.landing(0), site.landing(-1))
             assertEquals(site.landing(0), site.landing(999))
@@ -33,22 +33,16 @@ class AdRulesTest {
         assertFalse(sites[5].accepts("https://www.threads.com.example.org/"))
         assertFalse(sites[6].accepts("https://www.tiktok.com:8090/"))
     }
-    @Test fun messagingSitesAcceptWebChatsAndRejectExternalIntents() {
+    @Test fun messengerAcceptsWebChatsAndRejectsExternalIntents() {
         val messenger = sites[8]
-        val telegram = sites[9]
         assertEquals(listOf("https://www.messenger.com/", "https://www.messenger.com/requests/",
             "https://www.messenger.com/archived/"), messenger.destinations)
-        assertEquals(listOf("https://web.telegram.org/a/", "https://web.telegram.org/k/"),
-            telegram.destinations)
         assertTrue(messenger.accepts("https://www.messenger.com/t/12345"))
         assertTrue(messenger.accepts("https://m.facebook.com/login/?next=%2Fmessages%2F"))
-        assertTrue(telegram.accepts("https://web.telegram.org/a/#-10012345"))
-        assertTrue(telegram.accepts("https://web.telegram.org/k/#@example"))
-        for (url in listOf("tg://resolve?domain=example", "intent://chat", "javascript:void(0)",
-            "https://www.messenger.com.example.org/", "https://web.telegram.org@other.example/",
-            "https://web.telegram.org:8080/a/", "https://t.me/example")) {
+        for (url in listOf("intent://chat", "javascript:void(0)",
+            "https://www.messenger.com.example.org/", "https://www.messenger.com@other.example/",
+            "https://www.messenger.com:8080/")) {
             assertFalse(messenger.accepts(url))
-            assertFalse(telegram.accepts(url))
         }
     }
     @Test fun pauseDisablesScriptsNetworkRulesAndPlaybackGuard() {

@@ -16,7 +16,7 @@ struct Site {
     hosts: &'static [&'static str],
 }
 
-const SITES: [Site; 10] = [
+const SITES: [Site; 9] = [
     Site {
         name: "Instagram",
         destinations: &[
@@ -148,11 +148,6 @@ const SITES: [Site; 10] = [
             "accountscenter.facebook.com",
         ],
     },
-    Site {
-        name: "Telegram",
-        destinations: &["https://web.telegram.org/a/", "https://web.telegram.org/k/"],
-        hosts: &["web.telegram.org"],
-    },
 ];
 
 impl Site {
@@ -272,8 +267,6 @@ mod tests {
         assert!(threads.accepts("https://www.threads.net/search"));
         assert!(threads.accepts("https://threads.net/activity"));
         assert!(SITES[8].accepts("https://www.facebook.com/messages/t/42"));
-        assert!(!SITES[8].accepts("https://web.telegram.org/a/"));
-        assert!(!SITES[9].accepts("https://web.telegram.org.invalid/k/"));
     }
 
     #[test]

@@ -135,8 +135,6 @@ fn logo(i: usize) -> El {
             .fill_svg("M18 6 H23 V13 H29 V18 H23 V26 Q23 31 29 28 L30 33 Q16 38 16 26 V18 H12 V14 Q17 13 18 6Z",w),
         8 => sh.fill_svg("M20 1 C-1 1 -5 23 7 32 L8 39 L15 35 C43 41 49 1 20 1Z", Color::srgb(0x1674fb))
               .fill_svg("M6 24 L17 12 L24 17 L34 12 L23 25 L16 20Z",w),
-        9 => sh.rounded_rect([0.,0.,40.,40.],20.,Color::srgb(0x229ed9))
-              .fill_svg("M7 19 L31 9 Q33 8 32 12 L28 31 Q28 33 25 31 L18 25 Q17 24 19 22 L28 14 L15 23 L7 21 Q5 20 7 19Z",w),
         _ => sh
             .rounded_rect([0., 0., 40., 40.], 20., Color::srgb(0x1469ef))
             .fill_svg(
@@ -313,7 +311,6 @@ const DEST: [&[&str]; SITES.len()] = [
     &["Inbox", "Following", "Search"],
     &["Inbox", "Likes", "Following"],
     &["Chats", "Requests", "Archived"],
-    &["Web A", "Web K"],
 ];
 fn destination(s: &State, i: usize) -> &'static str {
     let d = DEST[i];
@@ -621,7 +618,6 @@ fn filters(s: &State) -> El {
         "Block video clips",
         "Hide video posts",
         "",
-        "",
     ][site];
     let stories = [
         "Hide stories",
@@ -632,7 +628,6 @@ fn filters(s: &State) -> El {
         "Hide trending topics",
         "Hide stories",
         "Hide Radar",
-        "Hide stories",
         "Hide stories",
     ][site];
     let ads = if cfg!(target_os = "android") {
@@ -817,23 +812,26 @@ fn settings(s: &State) -> El {
         )
         .child(title("Filters by space"))
         .child(col().w_full().gap(6.).children((0..2).map(|r| {
-            row().w_full().gap(6.).children((r * 5..r * 5 + 5).map(|i| {
-                tap(
-                    el().h(64.)
-                        .grow(1.)
-                        .center()
-                        .radius(22.)
-                        .fill(if i == s.selected {
-                            mint()
-                        } else {
-                            Color::WHITE
-                        }),
-                    &format!("select-{i}"),
-                    SITES[i],
-                )
-                .on_press(move |s: &mut State| s.selected = i)
-                .child(logo(i))
-            }))
+            row()
+                .w_full()
+                .gap(6.)
+                .children((r * 5..((r + 1) * 5).min(SITES.len())).map(|i| {
+                    tap(
+                        el().h(64.)
+                            .grow(1.)
+                            .center()
+                            .radius(22.)
+                            .fill(if i == s.selected {
+                                mint()
+                            } else {
+                                Color::WHITE
+                            }),
+                        &format!("select-{i}"),
+                        SITES[i],
+                    )
+                    .on_press(move |s: &mut State| s.selected = i)
+                    .child(logo(i))
+                }))
         })))
         .child(label(SITES[s.selected], 18., 640., ink()))
         .child(filters(s))
@@ -1149,33 +1147,32 @@ mod tests {
     }
 
     #[test]
-    fn chat_spaces_offer_only_relevant_controls() {
-        for (site, destinations) in [(8, 3), (9, 2)] {
-            let mut state = State::default();
-            state.selected = site;
-            state.page = 3;
-            let mut rt = Runtime::new(state, view, (360., 1680.), Env::new(false, 2.));
-            rt.frame(0.);
-            for i in 0..destinations {
-                assert!(rt.find(&format!("landing-{i}")).is_some());
-            }
-            assert!(rt.find(&format!("landing-{destinations}")).is_none());
-            assert!(rt.find("mute-list").is_none());
-            assert!(rt.find(&format!("filter-{site}-0")).is_none());
-            assert!(rt.find(&format!("filter-{site}-1")).is_none());
-            let (x, y) = rt.find("advanced").unwrap();
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(1. / 60.);
-            assert_eq!(rt.state.page, 7);
-            assert!(rt.find("advanced-confirm_follow").is_none());
-            let key = &site_groups(site)[0].items[0].key;
-            let (x, y) = rt.find(&format!("advanced-{key}")).unwrap();
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(1. / 60.);
-            assert!(rt.state.filters[site].advanced.contains(key));
+    fn messenger_offers_only_relevant_controls() {
+        let (site, destinations) = (8, 3);
+        let mut state = State::default();
+        state.selected = site;
+        state.page = 3;
+        let mut rt = Runtime::new(state, view, (360., 1680.), Env::new(false, 2.));
+        rt.frame(0.);
+        for i in 0..destinations {
+            assert!(rt.find(&format!("landing-{i}")).is_some());
         }
+        assert!(rt.find(&format!("landing-{destinations}")).is_none());
+        assert!(rt.find("mute-list").is_none());
+        assert!(rt.find(&format!("filter-{site}-0")).is_none());
+        assert!(rt.find(&format!("filter-{site}-1")).is_none());
+        let (x, y) = rt.find("advanced").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+        assert_eq!(rt.state.page, 7);
+        assert!(rt.find("advanced-confirm_follow").is_none());
+        let key = &site_groups(site)[0].items[0].key;
+        let (x, y) = rt.find(&format!("advanced-{key}")).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+        assert!(rt.state.filters[site].advanced.contains(key));
     }
     #[test]
     fn each_site_has_named_controls_with_distinct_keys() {

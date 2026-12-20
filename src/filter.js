@@ -2,7 +2,7 @@ function installFocus(options) {
     const {site, home, short, feed, gray, stories, autoplay, compact, custom} = options;
     if (options.paused || window.top !== window || location.protocol !== "https:") return;
     const enabled = new Set(options.advanced || []);
-    const messaging = site === "Messenger" || site === "Telegram";
+    const messaging = site === "Messenger";
     const installed = Symbol.for("impulse.social.filters");
     if (document[installed]) return;
     document[installed] = true;
@@ -120,15 +120,6 @@ function installFocus(options) {
             nav: '[role="navigation"] a[href^="/discover"], [role="navigation"] a[href^="/marketplace"]',
             images: '[role="log"] img, [role="grid"] img[alt*="photo" i]',
             media: '[role="log"] img, [role="log"] video, [role="grid"] video',
-        },
-        Telegram: {
-            destinations: ["Web A", "Web K"],
-            suggestions: '.similar-channels, .SimilarChannels, .RecommendedChannels',
-            ads: '.sponsored-message, .SponsoredMessage, .bubble.is-sponsored',
-            stories: '.stories-list, .StoriesList, .stories-container',
-            nav: '.search-recommendations, .ChannelRecommendations, .discovery-tab',
-            images: '.bubble .media-photo, .Message .media-inner img',
-            media: '.bubble .media-photo, .Message .media-inner img, .Message video, .bubble video',
         },
     }[site];
     if (!selectors) return;

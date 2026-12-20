@@ -249,7 +249,6 @@ test("dynamic post text and profile matching honor message exclusions", () => {
 
 for (const [site, home, routes] of [
     ["Messenger", "https://www.messenger.com/", ["/", "/requests/", "/archived/", "/t/11", "https://www.facebook.com/messages/t/11"]],
-    ["Telegram", "https://web.telegram.org/a/", ["/a/", "/k/", "/a/#123", "/k/#123"]],
 ]) {
     test(site + " leaves chats accessible with default and migrated filters", () => {
         const p = page({site, home, short:true, feed:true, ads:true, comments:true, counts:true, muted:"@user\nword"});
