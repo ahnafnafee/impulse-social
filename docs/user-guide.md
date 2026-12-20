@@ -10,7 +10,9 @@ Impulse Social is an open-source Android app with a Windows companion. Tap a net
 
 ## Open a site
 
-Tap the tune icon beside a network. Under **Open to**, choose the page you want to visit first. For example, pick **Marketplace** to open Facebook directly to listings. Your choice also sets the return destination when a filter blocks a page.
+Tap a site's logo or name on Home to open it. Tap **Opens to** underneath to change where it starts. Choose a preset such as **Marketplace** for Facebook, or enter a path such as `/r/Android/` for Reddit and tap **Save custom page**. You can also paste an HTTPS link on the site's main domain. The page is saved locally for that space across profiles. Avoid links with private sign-in codes.
+
+Choose a preset again to clear the custom page. If a filter blocks a custom page, the return button leads to the last preset. You can also edit the start page from the site's sliders.
 
 | Site | Default | Other starting pages |
 | --- | --- | --- |
@@ -124,6 +126,8 @@ Ad filtering hides recognized ad elements and sponsored posts on both platforms.
 Filters work only inside the app. Other browsers and native social apps are unaffected. Site layouts, languages, and routes change, so filters can miss content or hide wanted items. Blocking a resource can break part of a page.
 
 ## Timer and daily goal
+
+Tap the flower card on Home to adjust the daily goal, see which site took the most time today, or open weekly activity. The comparison uses previous days with recorded usage in the seven-day window. The dots show remaining time, including partial intervals. In the last minute the card shows seconds, then shows any time over the goal. The flower responds to taps and completed sessions and respects reduced motion.
 
 Scroll to the bottom of a site's settings to find **Timer for all spaces**. The session timer is shared across networks and defaults to **Off**. Choose 5, 10, 15, or 30 minutes to close the window automatically. Send any drafts before time runs out. The dashboard tracks progress toward a daily goal using only visits through Impulse Social. Time spent with the browser in the background counts toward the goal. The default goal is 30 minutes. Change it in **Settings** and check the last seven days in **Activity**.
 

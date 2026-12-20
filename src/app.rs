@@ -44,6 +44,7 @@ struct Options {
     pub paused: bool,
     pub website_colors: usize,
     pub landing: usize,
+    pub start_path: String,
     pub advanced: BTreeSet<String>,
     pub muted: String,
     pub speed: u32,
@@ -65,6 +66,7 @@ impl Default for Options {
             paused: false,
             website_colors: 0,
             landing: 0,
+            start_path: String::new(),
             advanced: BTreeSet::new(),
             muted: String::new(),
             speed: 100,
@@ -148,6 +150,12 @@ struct Day {
 #[derive(Deserialize, Serialize)]
 struct State {
     goal: u32,
+    #[serde(skip)]
+    expanded: bool,
+    #[serde(skip)]
+    bloom: Option<Instant>,
+    #[serde(skip)]
+    path_editor: rune::TextEdit,
     #[serde(default)]
     theme: theme::Theme,
     #[serde(skip)]
@@ -190,6 +198,9 @@ impl Default for State {
     fn default() -> Self {
         Self {
             goal: 30,
+            expanded: false,
+            bloom: None,
+            path_editor: rune::TextEdit::new(""),
             theme: Default::default(),
             applied_theme: None,
             hidden_spaces: BTreeSet::new(),
@@ -412,6 +423,7 @@ impl State {
             }
             self.save();
             self.page = 0;
+            self.bloom = Some(Instant::now());
         }
     }
 }
@@ -454,7 +466,7 @@ fn spec() -> rune::AppSpec<State> {
             }
             match s.page {
                 1..=3 => s.page = 0,
-                5..=7 | 9 => s.page = s.previous_page,
+                5..=7 | 9 | 11 => s.page = s.previous_page,
                 8 | 10 => s.page = 2,
                 _ => return false,
             }
@@ -488,12 +500,22 @@ fn spec() -> rune::AppSpec<State> {
                 tx.set_color_scheme(s.theme.scheme());
                 s.applied_theme = Some(s.theme);
             }
+            let changed = s.poll();
+            if let Some(start) = s.bloom {
+                if s.page == 0 && start.elapsed().as_millis() < 850 {
+                    tx.wake_after(Duration::from_millis(16));
+                    return true;
+                }
+                s.bloom = None;
+                tx.wake_after(Duration::from_millis(500));
+                return true;
+            }
             tx.wake_after(Duration::from_millis(if s.session.is_some() {
                 500
             } else {
                 30000
             }));
-            s.poll()
+            changed
         }),
         ..rune::AppSpec::new("Impulse Social", (480., 820.), State::init, ui::view)
     }

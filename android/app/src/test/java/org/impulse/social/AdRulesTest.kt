@@ -7,6 +7,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AdRulesTest {
+    @Test fun customPagesAlwaysStayOnThePrimaryOrigin() {
+        for (site in sites) {
+            val url = site.startUrl(0, "/my-page?sort=new")
+            assertTrue(site.accepts(url))
+            assertEquals("https://www.${site.name.lowercase()}.com/my-page?sort=new", url)
+            for (bad in listOf("", "//example.org", "/\\example.org", "https://example.org", "/%ZZ")) {
+                assertEquals(site.landing(1), site.startUrl(1, bad))
+            }
+        }
+    }
+
     @Test fun profileNamesPreserveExistingStoresAndSeparateAccounts() {
         val stores = mutableSetOf<String>()
         for (site in sites) {

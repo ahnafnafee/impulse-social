@@ -62,28 +62,69 @@ fn flower(mut sh: Shape, x: f32, y: f32, r: f32, c: Color) -> Shape {
         c,
     )
 }
-fn garden(size: f32) -> El {
-    let sh=Shape::new()
- .fill_svg("M85 175 Q58 142 19 149 Q42 118 84 141 Q88 93 157 100 Q151 154 85 175",Color{r:0.02956,g:0.30499,b:0.15593,a:1.})
- .fill_svg("M85 171 Q71 97 8 94 Q12 153 85 171",pine())
- .stroke_svg("M84 174 Q67 111 94 66 M82 163 Q98 130 135 113 M81 161 Q55 126 30 113",4.,Round,ink())
- .fill_svg("M14 50 Q30 49 32 29 Q35 49 50 50 Q35 52 32 71 Q30 53 14 50 M141 84 Q150 83 152 72 Q154 83 163 84 Q154 86 152 97 Q150 86 141 84",Color::WHITE)
- .rounded_rect([43.,76.,8.,8.],4.,pine());
-    let sh = flower(sh, 95., 56., 52., sun())
-        .rounded_rect([65., 26., 60., 60.], 30., Color::srgb(0xffea93))
-        .stroke_svg(
-            "M83 50 l0 6 M102 47 l0 6 M88 66 Q98 74 105 62",
-            4.,
-            Round,
-            Color::srgb(0x123930),
+fn garden(size: f32, left: f32, phase: f32) -> El {
+    // Bend the stem around its root. The blossom follows its tip and settles
+    // after each interaction. The resting pose depends on today's remaining time.
+    let wave = (phase * std::f32::consts::TAU * 1.5).sin() * (1. - phase).powi(2);
+    let lift = (phase * std::f32::consts::PI).sin().powi(2);
+    let rest = (1. - left).powi(3);
+    let x = 95. + 10. * rest + 19. * wave;
+    let y = 57. + 20. * rest - 6. * lift;
+    let face = Color::srgb(0x123930);
+    let stem = format!(
+        "M84 174 Q{} 111 {x} {y} M82 163 Q98 130 135 113 M81 161 Q55 126 30 113",
+        67. + wave * 8.
+    );
+    let mut sh = Shape::new()
+        .fill_svg(
+            "M85 175 Q58 142 19 149 Q42 118 84 141 Q88 93 157 100 Q151 154 85 175",
+            Color::srgb(0x309763),
         )
-        .stroke_svg(
-            "M75 62 l4 -1 M110 56 l4 -1",
-            4.,
-            Round,
+        .fill_svg("M85 171 Q71 97 8 94 Q12 153 85 171", pine())
+        .stroke_svg(&stem, 4., Round, ink());
+    for (sx, sy, r) in [(29., 46., 14.), (151., 88., 10.)] {
+        let r = r * (0.45 + 0.55 * left + lift * 0.35);
+        let star = format!(
+            "M{} {sy} Q{sx} {sy} {sx} {} Q{sx} {sy} {} {sy} Q{sx} {sy} {sx} {} Q{sx} {sy} {} {sy}Z",
+            sx - r,
+            sy - r * 1.3,
+            sx + r,
+            sy + r * 1.3,
+            sx - r
+        );
+        sh = sh.fill_svg(&star, Color::WHITE);
+    }
+    let petals = if left <= 0.2 {
+        Color::srgb(0xff9965)
+    } else {
+        sun()
+    };
+    sh = flower(sh, x, y, 52. + 2. * lift, petals).rounded_rect(
+        [x - 30., y - 30., 60., 60.],
+        30.,
+        Color::srgb(0xffea93),
+    );
+    for side in [-1., 1.] {
+        let eye = x + side * 10.;
+        let closed = left == 0. || (side > 0. && (0.18..0.42).contains(&phase));
+        let path = if closed {
+            format!("M{} {} q4 4 8 0", eye - 4., y - 3.)
+        } else {
+            format!("M{eye} {} v6", y - 6.)
+        };
+        sh = sh.stroke_svg(&path, 4., Round, face).rounded_rect(
+            [x + side * 19. - 3., y + 4., 7., 4.],
+            2.,
             Color::srgb(0xff8053),
         );
-    canvas(sh.view_box(170., 180.)).size(size, size * 18. / 17.)
+    }
+    let smile = format!(
+        "M{} {} q8 {} 16 0",
+        x - 8.,
+        y + 9.,
+        if left == 0. { 5. } else { 12. + lift * 4. }
+    );
+    canvas(sh.stroke_svg(&smile, 4., Round, face).view_box(170., 180.)).size(size, size * 18. / 17.)
 }
 fn brand() -> El {
     let sh = flower(Shape::new(), 18., 18., 18., pine()).stroke_svg(
@@ -165,7 +206,7 @@ fn title(t: &str) -> El {
 }
 fn header(s: &State) -> El {
     let head = row().w_full().h(48.).gap(10.).center_y();
-    if matches!(s.page, 3 | 5..=10) {
+    if matches!(s.page, 3 | 5..=11) {
         return head
             .child(
                 tap(
@@ -192,6 +233,7 @@ fn header(s: &State) -> El {
                     7 => "Advanced filters",
                     9 => "Shown on Home",
                     10 => "Appearance",
+                    11 => "Start page",
                     _ => "Space settings",
                 })
             });
@@ -217,78 +259,207 @@ fn header(s: &State) -> El {
             sub(),
         ))
 }
-fn budget(s: &State, width: f32) -> El {
-    let used = s.today.iter().sum::<u32>();
-    let remaining = (s.goal * 60).saturating_sub(used);
-    let amount = remaining.div_ceil(60);
-    let size = (width - 238.).clamp(0., 165.);
-    let panel = col()
-        .w_full()
-        .h(200.)
-        .padding(22.)
-        .gap(6.)
-        .fill(mint())
-        .radius(34.);
-    let panel = if size >= 64. {
-        panel.child(garden(size).pin(None, None, Some(10.), Some(9.)))
+fn daily_status(goal: u32, used: u32) -> (&'static str, String, f32) {
+    let limit = goal.saturating_mul(60);
+    let left = limit.saturating_sub(used);
+    let fraction = left as f32 / limit.max(1) as f32;
+    let (heading, value) = if used > limit {
+        ("Over today's goal", short_time(used - limit))
+    } else if left == 0 {
+        ("Daily goal reached", "0 min".into())
     } else {
-        panel
+        (
+            "Time left today",
+            if left < 60 {
+                short_time(left)
+            } else {
+                format!("{} min", left.div_ceil(60))
+            },
+        )
     };
-    panel
-        .child(label("Time left today", 16., 600., ink()))
+    (heading, value, fraction)
+}
+
+fn short_time(seconds: u32) -> String {
+    if seconds > 0 && seconds < 60 {
+        format!("{seconds} sec")
+    } else {
+        format!("{} min", seconds / 60)
+    }
+}
+
+fn budget(s: &State, width: f32, reduced: bool) -> El {
+    let used = s.today.iter().sum::<u32>();
+    let (heading, value, left) = daily_status(s.goal, used);
+    let phase = if reduced {
+        1.
+    } else {
+        s.bloom
+            .map_or(1., |start| (start.elapsed().as_secs_f32() / 0.85).min(1.))
+    };
+    let compact = width < 375.;
+    let size = (width - 244.).clamp(0., 160.);
+    let hint = if s.expanded {
+        "Collapse daily goal"
+    } else {
+        "Show daily goal and activity"
+    };
+    let mut card = tap(
+        col()
+            .w_full()
+            .h(196.)
+            .padding(20.)
+            .gap(5.)
+            .fill(mint())
+            .radius(32.),
+        "daily-card",
+        &format!("{heading}, {value}. {hint}"),
+    )
+    .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+        // Move the underlying site hit targets out of the detail panel immediately.
+        tx.instant();
+        s.expanded = !s.expanded;
+        s.bloom = (!reduced).then(std::time::Instant::now);
+    });
+    if size >= 64. {
+        card = card.child(garden(size, left, phase).pin(None, None, Some(9.), Some(12.)));
+    }
+    let arrow = if s.expanded {
+        "m6 15 6-6 6 6"
+    } else {
+        "m6 9 6 6 6-6"
+    };
+    let mut dots = Shape::new();
+    for i in 0..12 {
+        let x = (i * 13) as f32;
+        let amount = (left * 12. - i as f32).clamp(0., 1.);
+        dots = dots.rounded_rect([x, 0., 10., 10.], 5., ink().alpha(0.16));
+        if amount > 0. {
+            let w = (amount * 10.).max(1.);
+            dots = dots.rounded_rect([x, 0., w, 10.], w * 0.5, pine());
+        }
+    }
+    let small_value = value.len() > 6 || compact;
+    let caption = if used > s.goal * 60 {
+        format!("{} used today", short_time(used))
+    } else if used > 0 && used < 60 {
+        format!("{used} sec used")
+    } else {
+        format!("{} of {} min used", used / 60, s.goal)
+    };
+    card = card
+        .child(
+            row()
+                .center_y()
+                .gap(4.)
+                .child(label(heading, if compact { 15. } else { 16. }, 600., ink()))
+                .child(line(arrow, ink()).size(18., 18.)),
+        )
         .child(label(
-            format!("{amount} min"),
-            if width < 375. { 42. } else { 54. },
+            value,
+            if small_value { 40. } else { 50. },
             690.,
             ink(),
         ))
         .child(space())
-        .child(row().w(145.).h(10.).gap(3.).children((0..12).map(|i| {
-            el().grow(1.)
-                .radius(5.)
-                .h(10.)
-                .fill(if i * (s.goal * 60) < remaining * 12 {
-                    pine()
-                } else {
-                    ink().alpha(0.15)
-                })
-        })))
-        .child(label(
-            format!("{} of {} min used", used / 60, s.goal),
-            14.,
-            500.,
-            ink(),
-        ))
+        .child(canvas(dots.view_box(153., 10.)).size(153., 10.))
+        .child(label(caption, 14., 500., ink()));
+    let panel = col().key("budget-panel").w_full().gap(6.).child(card);
+    if !s.expanded {
+        return panel;
+    }
+    let mut details = col()
+        .key("budget-details")
+        .w_full()
+        .padding(16.)
+        .gap(12.)
+        .radius(24.)
+        .fill(surface())
+        .child(label("Daily goal", 18., 620., ink()))
+        .child(segments(&[15, 30, 45, 60], s.goal, true));
+    let summary = if let Some((i, &seconds)) = s
+        .today
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, sec)| **sec)
+        .filter(|(_, v)| **v > 0)
+    {
+        format!("Most time today · {} · {}", SITES[i], short_time(seconds))
+    } else {
+        "No time used today".into()
+    };
+    details = details.child(label(summary, 15., 550., ink()).w_full().wrap());
+    let history: Vec<_> = s.week[..6].iter().copied().filter(|v| *v > 0).collect();
+    let context = if !history.is_empty() {
+        format!(
+            "Average on previous active days · {}",
+            short_time(history.iter().sum::<u32>() / history.len() as u32)
+        )
+    } else {
+        "Your goal resets at midnight. You can still open sites after reaching it.".into()
+    };
+    details = details
+        .child(label(context, 14., 470., sub()).w_full().wrap())
+        .child(
+            tap(
+                row()
+                    .w_full()
+                    .h(48.)
+                    .center_y()
+                    .px(14.)
+                    .radius(24.)
+                    .fill(soft()),
+                "daily-activity",
+                "View weekly activity",
+            )
+            .on_press(|s: &mut State| s.page = 1)
+            .child(label("View weekly activity", 16., 600., ink()).grow(1.))
+            .child(line(CHEVRON_RIGHT, ink())),
+        );
+    panel.child(details)
 }
 fn visible_spaces(s: &State) -> impl Iterator<Item = usize> + '_ {
     (0..SITES.len()).filter(|&i| !s.hidden_spaces.contains(SITES[i]))
 }
 
-fn home(s: &State, w: f32) -> El {
+fn home(s: &State, w: f32, reduced: bool) -> El {
     let count = visible_spaces(s).count();
     let rows = visible_spaces(s).enumerate().map(|(position, i)| {
         let target = destination(s, i);
-        let open = tap(
-            row().h(72.).px(8.).gap(16.).grow(1.).center_y().radius(20.),
-            &format!("site-{i}"),
-            &format!("Open {} to {target}", SITES[i]),
-        )
-        .on_press(move |s: &mut State| {
+        let launch = move |s: &mut State| {
             s.selected = i;
             s.start();
-        })
-        .child(logo(i))
-        .child(
-            col()
-                .grow(1.)
-                .gap(2.)
-                .child(label(SITES[i], 19., 620., ink()))
+        };
+        let site = tap(el().size(48., 64.).center(), &format!("logo-{i}"), SITES[i])
+            .on_press(launch)
+            .child(logo(i));
+        let open = col()
+            .grow(1.)
+            .shrink()
+            .child(
+                tap(
+                    row().h(48.).w_full().center_y().pt(14.),
+                    &format!("site-{i}"),
+                    &format!("Open {} to {target}", SITES[i]),
+                )
+                .on_press(launch)
+                .child(label(SITES[i], 19., 620., ink())),
+            )
+            .child(
+                tap(
+                    row().h(48.).w_full().center_y().pb(14.).gap(3.),
+                    &format!("destination-{i}"),
+                    &format!("Change {} start page, currently {target}", SITES[i]),
+                )
+                .on_press(move |s: &mut State| edit_start(s, i))
                 .child(
-                    label(format!("Opens to {target}"), 14., 450., sub())
-                        .w_full()
-                        .wrap(),
-                ),
-        );
+                    label(format!("Opens to {target}"), 14., 500., pine())
+                        .single_line()
+                        .truncate_fade()
+                        .shrink(),
+                )
+                .child(line("m6 9 6 6 6-6", pine()).size(16., 16.)),
+            );
         let tune = tap(
             el().size(48., 48.).center().radius(24.).fill(soft()),
             &format!("tune-{i}"),
@@ -300,15 +471,17 @@ fn home(s: &State, w: f32) -> El {
         })
         .child(line(SLIDERS_HORIZONTAL, pine()));
         group(position, count)
+            .h(96.)
             .px(12.)
-            .gap(6.)
+            .gap(10.)
+            .child(site)
             .child(open)
             .child(tune)
     });
     col()
         .w_full()
         .gap(18.)
-        .child(budget(s, w))
+        .child(budget(s, w, reduced))
         .child(
             row()
                 .w_full()
@@ -354,6 +527,9 @@ fn segments(values: &[u32], current: u32, goal: bool) -> El {
             .on_press(move |s: &mut State| {
                 if goal {
                     s.goal = v;
+                    if s.page == 0 {
+                        s.bloom = Some(std::time::Instant::now());
+                    }
                     s.save()
                 } else {
                     s.minutes = v;
@@ -384,7 +560,10 @@ const DEST: [&[&str]; SITES.len()] = [
     &["Inbox", "Likes", "Following"],
     &["Chats", "Requests", "Archived"],
 ];
-fn destination(s: &State, i: usize) -> &'static str {
+fn destination(s: &State, i: usize) -> &str {
+    if !s.filters[i].start_path.is_empty() {
+        return &s.filters[i].start_path;
+    }
     let d = DEST[i];
     match (i, s.filters[i].landing) {
         (0, 0) => "Direct messages",
@@ -403,6 +582,117 @@ fn choice(key: String, name: &str, on: bool) -> El {
     )
     .child(label(name, 14., 600., if on { on_accent() } else { ink() }))
 }
+fn edit_start(s: &mut State, i: usize) {
+    s.selected = i;
+    s.previous_page = s.page;
+    s.path_editor = rune::TextEdit::new(&s.filters[i].start_path);
+    s.page = 11;
+}
+
+fn start_path(i: usize, raw: &str) -> Option<String> {
+    let domain = SITES[i].to_ascii_lowercase();
+    let input = raw.trim();
+    let path = input
+        .strip_prefix(&format!("https://www.{domain}.com"))
+        .or_else(|| input.strip_prefix(&format!("https://{domain}.com")))
+        .unwrap_or(input);
+    if !path.starts_with('/')
+        || path.starts_with("//")
+        || path.len() > 1024
+        || path
+            .bytes()
+            .any(|b| b.is_ascii_control() || b" \"<>\\^\x60{|}".contains(&b))
+    {
+        return None;
+    }
+    for (index, _) in path.match_indices('%') {
+        if !path
+            .as_bytes()
+            .get(index + 1..index + 3)
+            .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+        {
+            return None;
+        }
+    }
+    Some(path.to_owned())
+}
+
+fn start_picker(s: &State) -> El {
+    let i = s.selected;
+    let origin = format!("https://www.{}.com", SITES[i].to_ascii_lowercase());
+    let path = start_path(i, &s.path_editor.text);
+    let mut page = col()
+        .w_full()
+        .gap(12.)
+        .child(label(format!("Open {} to", SITES[i]), 19., 620., ink()))
+        .child(landing(s))
+        .child(label("Custom page", 17., 600., ink()))
+        .child(
+            label(
+                format!("Enter a path or paste a link from {origin}."),
+                15.,
+                470.,
+                sub(),
+            )
+            .w_full()
+            .wrap(),
+        )
+        .child(
+            rune::text_input(&s.path_editor, TextStyle::new(16., 480.))
+                .key("start-path")
+                .label("Custom page path or link")
+                .placeholder(if i == 2 { "/r/Android/" } else { "/page" }, sub())
+                .w_full()
+                .h(56.)
+                .padding(14.)
+                .radius(16.)
+                .border(1., pine())
+                .fill(surface())
+                .color(ink())
+                .on_edit(|s: &mut State| &mut s.path_editor),
+        );
+    if path.is_none() && !s.path_editor.text.is_empty() {
+        page = page.child(
+            label(
+                "Use a path starting with / or an HTTPS link on this site.",
+                14.,
+                540.,
+                error(),
+            )
+            .w_full()
+            .wrap(),
+        );
+    }
+    let mut save = row()
+        .w_full()
+        .h(50.)
+        .center()
+        .radius(25.)
+        .fill(if path.is_some() { pine() } else { soft() });
+    if let Some(path) = path {
+        save = tap(save, "save-path", "Save custom page")
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                tx.blur();
+                s.filters[i].start_path.clone_from(&path);
+                s.page = s.previous_page;
+                s.save();
+            })
+            .child(label("Save custom page", 16., 600., on_accent()));
+    } else {
+        save = save.child(label("Save custom page", 16., 600., sub()));
+    }
+    page.child(save).child(
+        label(
+            "Saved on this device. Avoid links containing sign-in codes. Your filters still apply.",
+            14.,
+            450.,
+            sub(),
+        )
+        .w_full()
+        .wrap(),
+    )
+}
+
 fn landing(s: &State) -> El {
     let i = s.selected;
     let choices = DEST[i];
@@ -410,10 +700,15 @@ fn landing(s: &State) -> El {
         choice(
             format!("landing-{k}"),
             choices[k],
-            s.filters[i].landing == k,
+            s.filters[i].landing == k && s.filters[i].start_path.is_empty(),
         )
-        .on_press(move |s: &mut State| {
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
             s.filters[i].landing = k;
+            s.filters[i].start_path.clear();
+            if s.page == 11 {
+                tx.blur();
+                s.page = s.previous_page;
+            }
             s.save();
         })
     };
@@ -433,6 +728,7 @@ fn landing(s: &State) -> El {
 fn preset_options(f: &crate::Options, k: usize) -> crate::Options {
     let mut next = crate::Options::default();
     next.landing = f.landing;
+    next.start_path.clone_from(&f.start_path);
     next.website_colors = f.website_colors;
     next.muted = f.muted.clone();
     next.custom = f.custom.clone();
@@ -733,7 +1029,38 @@ fn filters(s: &State) -> El {
         .child(switch!(paused, "Pause all filters", 10, 0, 1))
         .child(detail(7, "advanced", "Advanced filters", f.advanced.len()))
         .child(heading("Open to"))
-        .child(landing(s));
+        .child(landing(s))
+        .child(
+            tap(
+                row()
+                    .w_full()
+                    .h(48.)
+                    .px(14.)
+                    .center_y()
+                    .radius(18.)
+                    .fill(soft()),
+                "edit-destination",
+                "Set custom page",
+            )
+            .on_press(move |s: &mut State| edit_start(s, site))
+            .child(
+                label(
+                    if f.start_path.is_empty() {
+                        "Custom page"
+                    } else {
+                        &f.start_path
+                    },
+                    15.,
+                    540.,
+                    ink(),
+                )
+                .single_line()
+                .truncate_fade()
+                .grow(1.)
+                .shrink(),
+            )
+            .child(line(CHEVRON_RIGHT, pine())),
+        );
     #[cfg(target_os = "android")]
     let panel = panel.child(heading("Website colors")).child(
         row().w_full().gap(5.).children(
@@ -1057,9 +1384,16 @@ fn session(s: &State) -> El {
     let panel = col().w_full().gap(16.).child(
         group(0, 1).fill(mint()).child(logo(i)).child(
             col()
+                .grow(1.)
+                .shrink()
                 .gap(2.)
                 .child(title(SITES[i]))
-                .child(label(destination(s, i), 15., 480., sub())),
+                .child(
+                    label(destination(s, i), 15., 480., sub())
+                        .w_full()
+                        .single_line()
+                        .truncate_fade(),
+                ),
         ),
     );
     let panel = if running {
@@ -1073,7 +1407,7 @@ fn session(s: &State) -> El {
                 .w_full()
                 .center()
                 .gap(12.)
-                .child(garden(150.))
+                .child(garden(150., 1., 1.))
                 .child(label(
                     format!("{}:{:02}", secs / 60, secs % 60),
                     64.,
@@ -1239,7 +1573,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(custom(s, padding, keyboard > 0.));
     }
     let mut body = col().w_full().gap(18.).px(padding).pb(20.);
-    let root = if matches!(s.page, 3 | 7..=10) {
+    let root = if matches!(s.page, 3 | 7..=11) {
         root.child(col().w_full().px(padding).pt(16.).pb(14.).child(header(s)))
     } else {
         body = body.pt(20.).child(header(s));
@@ -1249,13 +1583,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         body = body.child(label(&s.error, 15., 550., error()).w_full().wrap());
     }
     body = body.child(match s.page {
-        0 => home(s, width),
+        0 => home(s, width, cx.is_reduced_motion()),
         1 => activity(s),
         2 => settings(s),
         7 => advanced(s),
         8 => filters(s),
         9 => visibility(s),
         10 => appearance(s, cx.system_dark()),
+        11 => start_picker(s),
         _ => session(s),
     });
     let root = root.child(
@@ -1289,6 +1624,70 @@ mod tests {
         rt.set_safe_area([32., 0., 24., 0.]);
         rt.frame(0.);
         rt
+    }
+
+    #[test]
+    fn daily_card_progress_and_goal_boundaries() {
+        let (_, text, fraction) = daily_status(30, 120);
+        assert_eq!(text, "28 min");
+        assert!((fraction * 12. - 11.2).abs() < 0.001);
+        assert_eq!(daily_status(30, 1799).1, "1 sec");
+        assert_eq!(daily_status(30, 1800).2, 0.);
+        assert_eq!(daily_status(30, 1860).1, "1 min");
+        assert_eq!(daily_status(30, 1860).0, "Over today's goal");
+    }
+
+    #[test]
+    fn daily_card_interactions() {
+        let mut rt = mobile(0);
+        for key in ["daily-card", "minute-45", "daily-activity"] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+        }
+        assert_eq!(rt.state.goal, 45);
+        assert_eq!(rt.state.page, 1);
+    }
+
+    #[test]
+    fn change_destination_from_home_without_launching() {
+        let mut rt = mobile(0);
+        for key in ["destination-0", "landing-2"] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+        }
+        assert_eq!(rt.state.page, 0);
+        assert_eq!(destination(&rt.state, 0), "Search");
+        assert!(rt.state.session.is_none());
+    }
+
+    #[test]
+    fn custom_pages_are_site_relative_and_survive_presets() {
+        for raw in [
+            "/r/Android/",
+            "https://reddit.com/r/Android/",
+            "https://www.reddit.com/r/Android/",
+        ] {
+            assert_eq!(start_path(2, raw).unwrap(), "/r/Android/");
+        }
+        for raw in [
+            "//bad.example",
+            "https://www.reddit.com.example.org",
+            "https://www.facebook.com/",
+            "/a b",
+            "/%xy",
+            "/\\bad.example",
+        ] {
+            assert_eq!(start_path(2, raw), None);
+        }
+        let mut s = State::default();
+        s.filters[2].start_path = "/r/Android/".into();
+        assert_eq!(preset_options(&s.filters[2], 0).start_path, "/r/Android/");
+        let restored: State = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(destination(&restored, 2), "/r/Android/");
     }
 
     #[test]

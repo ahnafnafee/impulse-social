@@ -55,9 +55,14 @@ internal class AdRules(custom: String) {
 
 internal class Site(val name: String, paths: List<String>, vararg allowed: String) {
     private val hosts = allowed.toSet()
-    // Only a numeric index comes from preferences. The URL always comes from this catalog.
+    // A custom path can never supply the origin.
     val destinations = paths.map { if (it.startsWith('/')) "https://${allowed.first()}$it" else it }
     fun landing(index: Int) = destinations.getOrElse(index) { destinations.first() }
+    fun startUrl(index: Int, path: String): String {
+        if (!path.startsWith("/") || path.startsWith("//") || '\\' in path) return landing(index)
+        val url = "https://${URI(destinations.first()).host}$path"
+        return if (accepts(url)) url else landing(index)
+    }
     fun accepts(raw: String): Boolean = runCatching {
         val uri = URI(raw)
         uri.scheme == "https" && uri.host in hosts && uri.rawUserInfo == null &&
@@ -181,8 +186,10 @@ class BrowserActivity : Activity() {
     }
 
     private fun openSite(options: JSONObject, state: Bundle?) {
-        val landing = site.landing(options.optInt("landing", 0))
-        options.put("site", site.name).put("home", landing)
+        val index = options.optInt("landing", 0)
+        val landing = site.startUrl(index, options.optString("start_path"))
+        options.remove("start_path")
+        options.put("site", site.name).put("home", site.landing(index))
         val filters = SessionFilters(options.optBoolean("paused"), options.optBoolean("ads"),
             options.optBoolean("autoplay", true), options.optString("custom"))
         val darkPage = when (options.optInt("website_colors")) {

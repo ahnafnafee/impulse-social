@@ -166,11 +166,21 @@ impl Site {
 
 pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
     let destination = &SITES[site];
-    let home = destination
+    let preset = destination
         .destinations
         .get(options.landing)
         .copied()
         .unwrap_or(destination.destinations[0]);
+    let custom = format!(
+        "https://www.{}.com{}",
+        destination.name.to_ascii_lowercase(),
+        options.start_path
+    );
+    let home = if options.start_path.starts_with('/') && destination.accepts(&custom) {
+        custom.as_str()
+    } else {
+        preset
+    };
     let profile = ProjectDirs::from("", "", "Impulse Social")
         .expect("local application directory")
         .data_local_dir()
@@ -186,10 +196,12 @@ pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
         .expect("open browsing window");
 
     let mut options = serde_json::to_value(options).expect("serialize filter preferences");
+    options.as_object_mut().unwrap().remove("start_path");
     options["controls"] =
         serde_json::from_str(include_str!("controls.json")).expect("parse embedded filter catalog");
     options["site"] = destination.name.into();
-    options["home"] = home.into();
+    // A custom page can itself be hidden by filters. Keep the shield exit safe.
+    options["home"] = preset.into();
     let view = WebViewBuilder::new_with_web_context(&mut context)
         .with_navigation_handler(move |raw| destination.accepts(&raw))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
