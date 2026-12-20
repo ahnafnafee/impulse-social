@@ -1,0 +1,24 @@
+[package]
+name = "impulse-social"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "17f3599fc31c8a31ad2cde8cc20824ce45840d9a" }
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tao = "0.34"
+wry = "0.53"
+url = "2"
+directories = "6"
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+[profile.dev]
+debug = 0

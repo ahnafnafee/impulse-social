@@ -1,0 +1,489 @@
+#[cfg(not(target_os = "android"))]
+mod browser;
+mod ui;
+
+use chrono::{Days, Local, NaiveDate};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+#[cfg(not(target_os = "android"))]
+use std::process::{Child, Command};
+#[cfg(target_os = "android")]
+type Child = PathBuf;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Options {
+    short: bool,
+    feed: bool,
+    gray: bool,
+    ads: bool,
+    comments: bool,
+    counts: bool,
+    stories: bool,
+    autoplay: bool,
+    nav: bool,
+    compact: bool,
+    custom: String,
+}
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            short: true,
+            feed: true,
+            gray: false,
+            ads: true,
+            comments: false,
+            counts: false,
+            stories: false,
+            autoplay: false,
+            nav: false,
+            compact: false,
+            custom: String::new(),
+        }
+    }
+}
+
+fn filters<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Options; 4], D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Legacy([bool; 3]),
+        Current(Options),
+    }
+    Ok(<[Entry; 4]>::deserialize(d)?.map(|entry| match entry {
+        Entry::Legacy([short, feed, gray]) => Options {
+            short,
+            feed,
+            gray,
+            ..Options::default()
+        },
+        Entry::Current(o) => o,
+    }))
+}
+
+fn editors() -> [rune::TextEdit; 4] {
+    std::array::from_fn(|_| rune::TextEdit::new(""))
+}
+
+const SITES: [&str; 4] = ["Instagram", "YouTube", "Reddit", "Facebook"];
+
+#[derive(Default, Deserialize, Serialize)]
+struct Day {
+    seconds: [u32; 4],
+    visits: u32,
+}
+
+#[derive(Deserialize, Serialize)]
+struct State {
+    goal: u32,
+    #[serde(deserialize_with = "filters")]
+    filters: [Options; 4],
+    #[serde(skip, default = "editors")]
+    editors: [rune::TextEdit; 4],
+    #[serde(skip)]
+    previous_page: usize,
+    minutes: u32,
+    days: BTreeMap<NaiveDate, Day>,
+    #[serde(skip)]
+    page: usize,
+    #[serde(skip)]
+    selected: usize,
+    #[serde(skip)]
+    today: [u32; 4],
+    #[serde(skip)]
+    week: [u32; 7],
+    #[serde(skip)]
+    visits: u32,
+    #[serde(skip)]
+    elapsed: u32,
+    #[serde(skip)]
+    error: String,
+    #[serde(skip)]
+    date: NaiveDate,
+    #[serde(skip)]
+    session: Option<(Child, Instant)>,
+    #[serde(skip)]
+    storage: Option<(PathBuf, File)>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            goal: 30,
+            filters: Default::default(),
+            editors: editors(),
+            previous_page: 0,
+            minutes: 0,
+            days: BTreeMap::new(),
+            page: 0,
+            selected: 0,
+            today: [0; 4],
+            week: [0; 7],
+            visits: 0,
+            elapsed: 0,
+            error: String::new(),
+            date: Local::now().date_naive(),
+            session: None,
+            storage: None,
+        }
+    }
+}
+
+impl State {
+    fn init() -> Self {
+        // Headless scenes and scripts never touch real preferences or sessions.
+        #[cfg(not(target_os = "android"))]
+        if std::env::args_os().len() > 1 {
+            return Self::default();
+        }
+        Self::load().unwrap_or_else(|e| {
+            let mut s = Self::default();
+            s.error = format!("Cannot open local data. {e}");
+            s
+        })
+    }
+
+    fn load() -> io::Result<Self> {
+        #[cfg(not(target_os = "android"))]
+        let dirs = directories::ProjectDirs::from("", "", "Impulse Social")
+            .ok_or_else(|| io::Error::other("No local data directory"))?;
+        #[cfg(not(target_os = "android"))]
+        let dir = dirs.data_local_dir();
+        #[cfg(target_os = "android")]
+        let dir = &std::env::var_os("IMPULSE_FILES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/data/data/org.impulse.social/files"));
+        fs::create_dir_all(dir)?;
+        let lock = File::create(dir.join("session.lock"))?;
+        lock.try_lock()
+            .map_err(|_| io::Error::other("Close the other window first."))?;
+        let path = dir.join("state.json");
+        let mut s: Self = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Self::default(),
+            Err(e) => return Err(e),
+        };
+        s.editors = std::array::from_fn(|i| rune::TextEdit::new(&s.filters[i].custom));
+        s.storage = Some((path, lock));
+        s.refresh(Local::now().date_naive());
+        Ok(s)
+    }
+
+    fn refresh(&mut self, date: NaiveDate) {
+        self.date = date;
+        let first = date - Days::new(6);
+        self.days.retain(|d, _| *d >= first && *d <= date);
+        self.week = std::array::from_fn(|i| {
+            self.days
+                .get(&(first + Days::new(i as u64)))
+                .map_or(0, |d| d.seconds.iter().sum())
+        });
+        let day = self.days.entry(date).or_default();
+        self.today = day.seconds;
+        self.visits = day.visits;
+    }
+
+    fn save(&mut self) {
+        let Some((path, _)) = &self.storage else {
+            return;
+        };
+        let tmp = path.with_extension("tmp");
+        let result = (|| -> io::Result<()> {
+            fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+            fs::rename(tmp, path)
+        })();
+        if let Err(e) = result {
+            self.error = format!("Could not save changes. {e}");
+        }
+    }
+
+    fn start(&mut self) {
+        if self.session.is_some() || self.storage.is_none() {
+            return;
+        }
+        #[cfg(not(target_os = "android"))]
+        let result = std::env::current_exe().and_then(|exe| {
+            Command::new(exe)
+                .arg("--session")
+                .arg(self.selected.to_string())
+                .arg(serde_json::to_string(&self.filters[self.selected])?)
+                .arg(self.minutes.to_string())
+                .spawn()
+        });
+        #[cfg(target_os = "android")]
+        let result = (|| -> io::Result<PathBuf> {
+            let dir = self.storage.as_ref().unwrap().0.parent().unwrap();
+            let done = dir.join("session.done");
+            if done.exists() {
+                fs::remove_file(&done)?;
+            }
+            let request = serde_json::json!({"site":self.selected,"minutes":self.minutes,"options":self.filters[self.selected]});
+            let tmp = dir.join("session.tmp");
+            fs::write(&tmp, serde_json::to_vec(&request)?)?;
+            fs::rename(tmp, dir.join("session.json"))?;
+            Ok(done)
+        })();
+        match result {
+            Ok(child) => {
+                self.error.clear();
+                self.session = Some((child, Instant::now()));
+                self.elapsed = 0;
+                self.page = 4;
+                let date = Local::now().date_naive();
+                self.days.entry(date).or_default().visits += 1;
+                self.refresh(date);
+                self.save();
+            }
+            Err(e) => self.error = format!("Could not start the browser. {e}"),
+        }
+    }
+
+    fn record(&mut self, seconds: u32) {
+        let now = Local::now();
+        let delta = seconds.saturating_sub(self.elapsed);
+        // Account for sessions crossing local midnight.
+        for offset in 1..=delta {
+            let date = (now - chrono::Duration::seconds(offset.into())).date_naive();
+            self.days.entry(date).or_default().seconds[self.selected] += 1;
+        }
+        self.elapsed = seconds;
+        self.refresh(now.date_naive());
+    }
+
+    fn limit(&self) -> u64 {
+        if self.minutes == 0 {
+            u32::MAX.into()
+        } else {
+            u64::from(self.minutes) * 60
+        }
+    }
+    fn poll(&mut self) -> bool {
+        #[cfg(not(target_os = "android"))]
+        let limit = self.limit();
+        let Some((child, _start)) = &mut self.session else {
+            let today = Local::now().date_naive();
+            if self.date == today {
+                return false;
+            }
+            self.refresh(today);
+            self.save();
+            return true;
+        };
+        #[cfg(target_os = "android")]
+        {
+            if !child.exists() {
+                return false;
+            }
+            self.stop();
+            true
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let seconds = _start.elapsed().as_secs().min(limit) as u32;
+            let status = child.try_wait();
+            if matches!(status, Ok(None)) && u64::from(seconds) < limit {
+                if seconds == self.elapsed {
+                    return false;
+                }
+                let checkpoint = self.elapsed / 30 != seconds / 30;
+                self.record(seconds);
+                if checkpoint {
+                    self.save();
+                }
+                return true;
+            }
+            if status.is_err() {
+                self.error = "Could not check browser status.".into();
+            }
+            if let Ok(Some(code)) = status
+                && !code.success()
+            {
+                self.error = "Browser stopped unexpectedly. Check WebView2.".into();
+            }
+            self.stop();
+            true
+        }
+    }
+    fn stop(&mut self) {
+        if let Some((child, start)) = self.session.take() {
+            #[cfg(target_os = "android")]
+            {
+                let seconds = fs::read_to_string(&child)
+                    .ok()
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                    .unwrap_or_else(|| start.elapsed().as_secs());
+                let _ = fs::remove_file(&child);
+                let _ = fs::remove_file(child.with_file_name("session.json"));
+                self.record(seconds.min(self.limit()) as u32);
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                let mut child = child;
+                let _ = child.kill();
+                let _ = child.wait();
+                self.record(start.elapsed().as_secs().min(self.limit()) as u32);
+            }
+            self.save();
+            self.page = 0;
+        }
+    }
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        self.stop()
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    if let [_, flag, site, options, minutes] = args.as_slice()
+        && flag == "--session"
+    {
+        if let (Ok(i @ 0..=3), Ok(o), Ok(m @ 0..=180)) =
+            (site.parse(), serde_json::from_str(options), minutes.parse())
+        {
+            browser::run(i, o, m);
+        }
+        std::process::exit(2);
+    }
+    rune::run(spec());
+}
+
+#[cfg(target_os = "android")]
+fn start() {
+    rune::App::new(spec()).run();
+}
+#[cfg(target_os = "android")]
+rune::android_main!(start);
+
+fn spec() -> rune::AppSpec<State> {
+    rune::AppSpec::<State> {
+        on_key: Some(|s, k, _| {
+            if k.key != rune::Key::Escape {
+                return false;
+            }
+            match s.page {
+                1..=3 => s.page = 0,
+                5 => s.page = s.previous_page,
+                _ => return false,
+            }
+            true
+        }),
+        min_size: Some((360., 540.)),
+        fonts: &[include_bytes!("../assets/GoogleSans.ttf")],
+        families: ("Google Sans", "ui-monospace"),
+        scenes: &[
+            ("activity", |s| s.page = 1),
+            ("settings", |s| s.page = 2),
+            ("session", |s| s.page = 3),
+            ("running", |s| s.page = 4),
+            ("custom", |s| s.page = 5),
+        ],
+        poll: Some(|s, _, tx| {
+            tx.wake_after(Duration::from_millis(if s.session.is_some() {
+                500
+            } else {
+                30000
+            }));
+            s.poll()
+        }),
+        ..rune::AppSpec::new("Impulse Social", (480., 820.), State::init, ui::view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_filter_arrays_preserve_choices_and_load_new_defaults() {
+        let saved = serde_json::json!({
+            "goal": 45, "minutes": 10, "days": {},
+            "filters": [[false,true,true], [true,false,false], [false,false,false], [true,true,false]]
+        });
+        let state: State = serde_json::from_value(saved).unwrap();
+        assert!(!state.filters[0].short);
+        assert!(state.filters[0].gray);
+        assert!(!state.filters[1].feed);
+        assert!(state.filters.iter().all(|o| o.ads && o.custom.is_empty()));
+        assert_eq!(state.goal, 45);
+    }
+
+    #[test]
+    fn rolling_calendar_and_settings_round_trip() {
+        let mut s = State::default();
+        let today = s.date;
+        for offset in 0..8 {
+            s.days.insert(
+                today - Days::new(offset),
+                Day {
+                    seconds: [offset as u32, 1, 0, 0],
+                    visits: 2,
+                },
+            );
+        }
+        s.refresh(today);
+        assert_eq!(s.days.len(), 7);
+        assert_eq!(s.week, [7, 6, 5, 4, 3, 2, 1]);
+        assert_eq!(s.visits, 2);
+        s.goal = 45;
+        s.filters[1].short = false;
+        s.page = 4;
+        let mut restored: State = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        restored.refresh(today);
+        assert_eq!(restored.week, s.week);
+        assert_eq!(restored.filters, s.filters);
+        assert_eq!(restored.goal, 45);
+        assert_eq!(restored.page, 0);
+        restored.refresh(today + Days::new(1));
+        assert_eq!(restored.today, [0; 4]);
+        assert_eq!(restored.visits, 0);
+        assert_eq!(restored.week, [6, 5, 4, 3, 2, 1, 0]);
+    }
+
+    #[test]
+    fn elapsed_time_is_counted_once() {
+        let mut s = State::default();
+        assert_eq!(s.minutes, 0);
+        assert!(s.limit() > 24 * 3600);
+        s.selected = 2;
+        s.record(12);
+        s.record(12);
+        s.record(37);
+        assert_eq!(s.week.iter().sum::<u32>(), 37);
+        assert!(
+            s.days
+                .values()
+                .all(|d| d.seconds[0] == 0 && d.seconds[1] == 0 && d.seconds[3] == 0)
+        );
+    }
+
+    #[test]
+    fn navigate_dashboard() {
+        let env = rune::Env {
+            system_dark: false,
+            scale: 1.0,
+        };
+        let mut rt = rune::Runtime::new(State::default(), ui::view, (480., 820.), env);
+        rt.frame(0.);
+        for (key, page) in [("nav-1", 1), ("nav-2", 2), ("nav-0", 0), ("tune-0", 3)] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..40 {
+                rt.frame(1. / 60.);
+            }
+            assert_eq!(rt.state.page, page, "{key}");
+        }
+        assert!(rt.find("start").is_some());
+    }
+}

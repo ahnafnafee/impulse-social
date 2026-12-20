@@ -1,0 +1,345 @@
+package org.impulse.social
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
+import android.os.*
+import android.text.TextUtils
+import android.view.*
+import android.webkit.*
+import android.widget.*
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.net.URI
+import java.util.Locale
+
+/** Domain-only rules for subresources. Never use substring matching against a full URL. */
+internal class AdRules(custom: String) {
+    private val domains = mutableSetOf(
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "adservice.google.com", "googletagservices.com", "google-analytics.com",
+        "adnxs.com", "adsrvr.org", "amazon-adsystem.com", "rubiconproject.com",
+        "openx.net", "pubmatic.com", "criteo.com", "criteo.net", "outbrain.com",
+        "taboola.com", "scorecardresearch.com", "quantserve.com", "adsafeprotected.com",
+        "moatads.com", "rlcdn.com", "bidswitch.net", "casalemedia.com", "smartadserver.com",
+        "ads.reddit.com", "alb.reddit.com", "pagead2.google.com", "ad.doubleclick.net"
+    )
+    init {
+        val label = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+        for (line in custom.lineSequence()) {
+            val rule = line.trim().lowercase(Locale.ROOT)
+            if (!rule.startsWith("||") || !rule.endsWith('^')) continue
+            val host = rule.substring(2, rule.length - 1)
+            if (host.length <= 253 && '.' in host && host.split('.').all(label::matches)) {
+                domains.add(host)
+            }
+        }
+    }
+    fun blocks(host: String?): Boolean {
+        var domain = host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
+        while (domain.isNotEmpty()) {
+            if (domain in domains) return true
+            domain = domain.substringAfter('.', "")
+        }
+        return false
+    }
+}
+
+private class Site(val name: String, val home: String, vararg allowed: String) {
+    private val hosts = allowed.toSet()
+    fun accepts(raw: String): Boolean = runCatching {
+        val uri = URI(raw)
+        uri.scheme == "https" && uri.host in hosts && uri.rawUserInfo == null &&
+            (uri.port == -1 || uri.port == 443)
+    }.getOrDefault(false)
+
+    val origins = hosts.map { "https://$it" }.toSet()
+}
+
+private val sites = listOf(
+    Site("Instagram", "https://www.instagram.com/direct/inbox/",
+        "www.instagram.com", "instagram.com", "accountscenter.instagram.com"),
+    Site("YouTube", "https://www.youtube.com/feed/subscriptions",
+        "www.youtube.com", "youtube.com", "m.youtube.com", "accounts.google.com",
+        "consent.youtube.com", "accounts.youtube.com", "consent.google.com"),
+    Site("Reddit", "https://www.reddit.com/message/inbox/",
+        "www.reddit.com", "reddit.com", "old.reddit.com", "accounts.reddit.com", "chat.reddit.com"),
+    Site("Facebook", "https://www.facebook.com/messages/",
+        "www.facebook.com", "facebook.com", "m.facebook.com", "accountscenter.facebook.com",
+        "www.messenger.com", "messenger.com")
+)
+
+@Suppress("DEPRECATION")
+class BrowserActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var titleView: TextView
+    private lateinit var clock: TextView
+    private lateinit var notice: TextView
+    private lateinit var site: Site
+    private var start = 0L
+    private var limit = 0L
+    private val ink = Color.rgb(15, 57, 47)
+    private val font by lazy { Typeface.createFromAsset(assets, "GoogleSans.ttf") }
+    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
+    private fun elapsed() = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0) / 1000
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val time = elapsed()
+            if (limit > 0 && time >= limit) {
+                finish()
+                return
+            }
+            val secs = if (limit > 0) limit - time else time
+            clock.text = String.format(Locale.ROOT, "%d:%02d %s", secs / 60, secs % 60,
+                if (limit > 0) "left" else "elapsed")
+            clock.postDelayed(this, 500)
+        }
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val session = runCatching { JSONObject(intent.getStringExtra("session") ?: "") }.getOrNull()
+        val selected = session?.optInt("site", -1) ?: -1
+        if (selected !in sites.indices || session == null) {
+            finish()
+            return
+        }
+        site = sites[selected]
+        start = state?.getLong("start") ?: SystemClock.elapsedRealtime()
+        limit = session.optLong("minutes", 0).coerceIn(0L, 180L) * 60
+        val options = (session.optJSONObject("options") ?: JSONObject())
+            .put("site", site.name).put("home", site.home)
+        val rules = if (options.optBoolean("ads")) AdRules(options.optString("custom")) else null
+        val source = assets.open("filter.js").bufferedReader().use { it.readText() }
+        val script = """
+            (() => {
+                if (window !== window.top || window.__impulseInstalled ||
+                    !${org.json.JSONArray(site.origins)}.includes(location.origin)) return;
+                window.__impulseInstalled = true;
+                ($source)($options);
+            })()
+        """.trimIndent()
+        val fixtureFile = filesDir.resolve("fixture.html")
+        val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
+
+        web = WebView(this)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            WebViewCompat.setProfile(web, site.name)
+        }
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = options.optBoolean("autoplay", true)
+            blockNetworkLoads = fixture != null
+        }
+        web.setDownloadListener { _, _, _, _, _ -> toast("Downloads are off in this browser.") }
+        val early = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (early) WebViewCompat.addDocumentStartJavaScript(web, script, site.origins)
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                if (fixture == null && site.accepts(request.url.toString())) return false
+                toast("This link is outside the current site.")
+                return true
+            }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (fixture != null && request.isForMainFrame && request.url.toString() == site.home) {
+                    return WebResourceResponse("text/html", "UTF-8", 200, "OK",
+                        mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(fixture.toByteArray()))
+                }
+                if (fixture != null || (request.isForMainFrame && !site.accepts(request.url.toString())) ||
+                    (!request.isForMainFrame && rules?.blocks(request.url.host) == true)) {
+                    return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(),
+                        ByteArrayInputStream(byteArrayOf()))
+                }
+                return null
+            }
+            override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                notice.visibility = View.GONE
+                if (!site.accepts(url)) {
+                    view.stopLoading()
+                    showError("This address is outside the current site.")
+                    return
+                }
+                titleView.text = Uri.parse(url).host?.removePrefix("www.")
+                if (!early) view.evaluateJavascript(script, null)
+            }
+            override fun onPageFinished(view: WebView, url: String) {
+                if (site.accepts(url)) view.evaluateJavascript(script, null)
+            }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) showError("Could not load ${site.name}. Check your connection and reload.")
+            }
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) showError("${site.name} returned ${response.statusCode}. Try reloading.")
+            }
+        }
+        buildLayout()
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { previous() }
+        }
+        if (fixture != null || state == null || web.restoreState(state) == null) web.loadUrl(site.home)
+    }
+
+    private fun label(size: Float) = TextView(this).apply {
+        typeface = font
+        textSize = size
+        setTextColor(ink)
+    }
+
+    private fun buildLayout() {
+        val mint = Color.rgb(225, 243, 234)
+        window.statusBarColor = mint
+        window.navigationBarColor = mint
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(mint)
+            if (Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { view, insets ->
+                val safe = insets.getInsets(WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        titleView = label(16f).apply {
+            text = site.name
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        clock = label(13f)
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            addView(icon("Back") { previous() })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(titleView)
+                addView(clock)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(icon("Reload") { web.reload() })
+            addView(icon("End session") { finish() })
+        }
+        notice = label(15f).apply {
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setBackgroundColor(Color.rgb(255, 229, 186))
+            visibility = View.GONE
+        }
+        root.addView(bar)
+        root.addView(notice)
+        root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+    }
+
+    private fun icon(name: String, action: () -> Unit): View {
+        val close = name == "End session"
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (close) Color.WHITE else ink
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        return object : View(this) {
+            override fun onDraw(canvas: Canvas) {
+                canvas.save()
+                canvas.scale(width / 48f, height / 48f)
+                with(canvas) {
+                    when (name) {
+                        "Back" -> {
+                            drawLine(15f,24f,33f,24f,paint)
+                            drawLine(15f,24f,23f,16f,paint)
+                            drawLine(15f,24f,23f,32f,paint)
+                        }
+                        "Reload" -> {
+                            drawArc(15f,15f,33f,33f,0f,315f,false,paint)
+                            drawLine(31f,12f,31f,18f,paint)
+                            drawLine(31f,18f,25f,18f,paint)
+                        }
+                        else -> {
+                            drawLine(17f,17f,31f,31f,paint)
+                            drawLine(17f,31f,31f,17f,paint)
+                        }
+                    }
+                }
+                canvas.restore()
+            }
+        }.apply {
+            contentDescription = name
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            val circle = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (close) Color.rgb(0, 105, 81) else Color.TRANSPARENT)
+            }
+            background = RippleDrawable(android.content.res.ColorStateList.valueOf(0x33182D25),
+                circle, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) })
+            setOnClickListener { action() }
+        }
+    }
+
+    private fun showError(message: String) {
+        notice.text = message
+        notice.visibility = View.VISIBLE
+    }
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private fun previous() {
+        if (web.canGoBack()) web.goBack() else finish()
+    }
+
+    @Deprecated("For Android versions below 13")
+    override fun onBackPressed() = previous()
+
+    override fun onSaveInstanceState(state: Bundle) {
+        state.putLong("start", start)
+        if (::web.isInitialized) web.saveState(state)
+        super.onSaveInstanceState(state)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::web.isInitialized) {
+            web.onResume()
+            clock.removeCallbacks(ticker)
+            ticker.run()
+        }
+    }
+
+    override fun onPause() {
+        if (::web.isInitialized) {
+            web.onPause()
+            clock.removeCallbacks(ticker)
+            if (limit > 0 && !isFinishing) {
+                clock.postDelayed(ticker, ((limit - elapsed()) * 1000).coerceAtLeast(0L))
+            }
+        }
+        super.onPause()
+    }
+
+    override fun finish() {
+        if (start > 0) setResult(RESULT_OK, Intent().putExtra("elapsed", elapsed()))
+        super.finish()
+    }
+
+    override fun onDestroy() {
+        if (::web.isInitialized) {
+            clock.removeCallbacks(ticker)
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+        }
+        super.onDestroy()
+    }
+}

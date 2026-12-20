@@ -1,0 +1,49 @@
+apply plugin: 'com.android.application'
+
+// Reuse the exact Kotlin host from Cargo's pinned Rune revision.
+def cargo = System.getenv('CARGO_HOME') ?: new File(System.getProperty('user.home'), '.cargo')
+def checkout = fileTree("$cargo/git/checkouts") {
+    include 'rune-*/17f3599/crates/rune/android/src/main/java/dev/rune/RuneActivity.kt'
+}.files.find()
+def host = providers.gradleProperty('runeRoot').isPresent() ?
+    file(providers.gradleProperty('runeRoot').get() + '/crates/rune/android/src/main/java') :
+    checkout?.parentFile?.parentFile?.parentFile
+if (host == null || !host.isDirectory()) {
+    throw new GradleException('Build the Rust targets first or specify -PruneRoot=/path/to/rune')
+}
+
+// Kotlin incremental compilation requires sources on the project drive on Windows.
+def stageRune = tasks.register('stageRune', Sync) {
+    from host
+    into layout.buildDirectory.dir('generated/runeHost')
+}
+def bundleAssets = tasks.register('bundleImpulseAssets', Sync) {
+    from('../../assets') { include 'GoogleSans.ttf', 'OFL.txt' }
+    from('../../src') { include 'filter.js' }
+    into layout.buildDirectory.dir('generated/impulseAssets')
+}
+
+android {
+    namespace 'org.impulse.social'
+    compileSdk 36
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        applicationId 'org.impulse.social'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    sourceSets {
+        main.kotlin.srcDir layout.buildDirectory.dir('generated/runeHost').get().asFile
+        main.assets.srcDir layout.buildDirectory.dir('generated/impulseAssets').get().asFile
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.named('preBuild').configure { dependsOn bundleAssets, stageRune }

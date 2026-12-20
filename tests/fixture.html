@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filter check</title>
+<style>
+  body { margin: 0 auto; padding: 20px; max-width: 480px; background: #f4f9f6; color: #123731; font: 18px/1.45 "Google Sans", sans-serif }
+  h1 { margin: 0 0 14px; font-size: 28px }
+  p { margin: 3px 0; padding: 8px 14px; border-radius: 14px; background: white; display: flex; justify-content: space-between }
+  strong { color: #126453 }
+  #samples { position: absolute; top: -2000px; pointer-events: none }
+</style>
+<h1>YouTube filter check</h1>
+<main></main>
+<div id="samples" inert>
+  <a href="/watch?v=abc">Normal video</a>
+  <a href="/shorts/abc">Short video</a>
+  <ytd-ad-slot-renderer>Ad slot</ytd-ad-slot-renderer>
+  <a href="/feed/trending">Trending link</a>
+  <span class="view-count">View count</span>
+  <aside id="related">Related videos</aside>
+  <div id="comments">Comments</div>
+  <div class="promo">Custom .promo</div>
+  <ytd-thumbnail><img alt=""></ytd-thumbnail>
+  <video autoplay></video>
+</div>
+<script>
+  function check() {
+    const main = document.querySelector("main");
+    main.replaceChildren();
+    function report(label, value) {
+      const p = document.createElement("p");
+      const status = document.createElement("strong");
+      status.textContent = value;
+      p.append(label, status);
+      main.append(p);
+    }
+    for (const node of document.getElementById("samples").children) {
+      if (node.textContent) report(node.textContent, getComputedStyle(node).display === "none" ? "Hidden" : "Visible");
+    }
+    const filter = getComputedStyle(document.documentElement, "::after").backdropFilter;
+    report("Grayscale", filter?.includes("grayscale") ? "On" : "Off");
+    report("Thumbnail limit", getComputedStyle(document.querySelector("img")).maxHeight);
+    const video = document.querySelector("video");
+    video.dispatchEvent(new Event("play"));
+    report("Autoplay guard", video.autoplay ? "Off" : "On");
+  }
+  window.addEventListener("load", check);
+  setInterval(check, 1000);
+</script>
+</html>

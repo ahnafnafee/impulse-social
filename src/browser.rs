@@ -1,0 +1,178 @@
+use std::time::{Duration, Instant};
+
+use directories::ProjectDirs;
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoop},
+    window::WindowBuilder,
+};
+use url::Url;
+use wry::{NewWindowResponse, WebContext, WebViewBuilder};
+
+struct Site {
+    name: &'static str,
+    home: &'static str,
+    hosts: &'static [&'static str],
+}
+
+const SITES: [Site; 4] = [
+    Site {
+        name: "Instagram",
+        home: "https://www.instagram.com/direct/inbox/",
+        hosts: &[
+            "www.instagram.com",
+            "instagram.com",
+            "accountscenter.instagram.com",
+        ],
+    },
+    Site {
+        name: "YouTube",
+        home: "https://www.youtube.com/feed/subscriptions",
+        hosts: &[
+            "www.youtube.com",
+            "youtube.com",
+            "m.youtube.com",
+            "accounts.google.com",
+            "consent.youtube.com",
+            "accounts.youtube.com",
+            "consent.google.com",
+        ],
+    },
+    Site {
+        name: "Reddit",
+        home: "https://www.reddit.com/message/inbox/",
+        hosts: &[
+            "www.reddit.com",
+            "reddit.com",
+            "old.reddit.com",
+            "accounts.reddit.com",
+            "chat.reddit.com",
+        ],
+    },
+    Site {
+        name: "Facebook",
+        home: "https://www.facebook.com/messages/",
+        hosts: &[
+            "www.facebook.com",
+            "facebook.com",
+            "m.facebook.com",
+            "accountscenter.facebook.com",
+            "www.messenger.com",
+            "messenger.com",
+        ],
+    },
+];
+
+impl Site {
+    fn accepts(&self, raw: &str) -> bool {
+        Url::parse(raw).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.port().is_none()
+                && url
+                    .host_str()
+                    .is_some_and(|host| self.hosts.contains(&host))
+        })
+    }
+}
+
+pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
+    let destination = &SITES[site];
+    let profile = ProjectDirs::from("", "", "Impulse Social")
+        .expect("local application directory")
+        .data_local_dir()
+        .join("profiles")
+        .join(destination.name);
+    std::fs::create_dir_all(&profile).expect("create browsing profile");
+    let mut context = WebContext::new(Some(profile));
+    let events = EventLoop::new();
+    let window = WindowBuilder::new()
+        .with_title(destination.name)
+        .with_inner_size(LogicalSize::new(1120, 800))
+        .build(&events)
+        .expect("open browsing window");
+
+    let mut options = serde_json::to_value(options).expect("serialize filter preferences");
+    options["site"] = destination.name.into();
+    options["home"] = destination.home.into();
+    let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_navigation_handler(move |raw| destination.accepts(&raw))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_download_started_handler(|_, _| false)
+        .with_initialization_script(format!("({})({options});", include_str!("filter.js")))
+        .with_url(destination.home)
+        .build(&window)
+        .expect("open WebView2");
+
+    let start = Instant::now();
+    let limit = u64::from(minutes) * 60;
+    let mut displayed = None;
+    events.run(move |event, _, control| {
+        // Keep the WebView and its profile alive for the full event loop.
+        let _ = (&view, &context);
+        let elapsed = start.elapsed().as_secs();
+        if (limit != 0 && elapsed >= limit)
+            || matches!(
+                event,
+                Event::WindowEvent {
+                    event: WindowEvent::CloseRequested,
+                    ..
+                }
+            )
+        {
+            *control = ControlFlow::Exit;
+            return;
+        }
+        if displayed != Some(elapsed) {
+            displayed = Some(elapsed);
+            let (seconds, label) = if limit == 0 {
+                (elapsed, "elapsed")
+            } else {
+                (limit - elapsed, "left")
+            };
+            let host = view
+                .url()
+                .ok()
+                .and_then(|raw| Url::parse(&raw).ok())
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_else(|| destination.name.into());
+            window.set_title(&format!(
+                "{host}    ·    {}:{:02} {label}    ·    Impulse Social",
+                seconds / 60,
+                seconds % 60
+            ));
+        }
+        *control = ControlFlow::WaitUntil(start + Duration::from_secs(elapsed + 1));
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destinations_are_in_scope_and_isolated() {
+        for site in &SITES {
+            for target in &SITES {
+                assert_eq!(site.accepts(target.home), site.name == target.name);
+            }
+        }
+    }
+
+    #[test]
+    fn block_untrusted_navigation() {
+        for raw in [
+            "http://www.instagram.com/",
+            "https://www.instagram.com.evil.example",
+            "https://www.instagram.com@evil.example",
+            "https://www.instagram.com:8443",
+            "file:///foo",
+            "javascript:void(0)",
+            "data:text/html,hello",
+        ] {
+            assert!(!SITES[0].accepts(raw));
+        }
+    }
+}
