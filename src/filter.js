@@ -320,15 +320,37 @@ function installFocus(options) {
     // Handle both full navigations and single-page route changes. Do not
     // interrupt sign-in pages that redirect through the site's root.
     const shield = document.createElement("dialog");
-    shield.style.cssText = "position:fixed;inset:0;margin:auto;border:0;border-radius:32px;padding:40px;background:#e2f5ed;color:#153930;text-align:center;font:500 22px 'Google Sans',sans-serif";
+    // Site resets can force a fixed button height while leaving our padding
+    // in place. Revert author styles, retaining the native dialog open state.
+    const panel = "all:revert!important;box-sizing:border-box!important;";
+    shield.style.cssText = panel + `
+        position:fixed!important; inset:0!important; margin:auto!important;
+        width:min(320px, calc(100vw - 32px))!important; max-height:calc(100dvh - 32px)!important;
+        overflow:auto!important; border:0!important; border-radius:28px!important;
+        padding:32px 24px 24px!important; background:#e2f5ed!important;
+        color:#153930!important; text-align:center!important;`;
     const heading = document.createElement("p");
+    heading.style.cssText = panel + `
+        margin:0 0 20px!important; color:#153930!important;
+        font:600 22px/1.3 'Google Sans',system-ui,sans-serif!important;`;
     const back = document.createElement("button");
+    back.type = "button";
     back.textContent = "Back to " + (selectors.destinations[options.landing] || selectors.destinations[0]);
-    back.style.cssText = "border:0;border-radius:32px;padding:14px 24px;background:#145e4e;color:white;font:500 16px 'Google Sans',sans-serif;cursor:pointer";
+    back.style.cssText = panel + `
+        appearance:none!important; display:flex!important; align-items:center!important;
+        justify-content:center!important; width:100%!important; height:auto!important;
+        min-height:48px!important; margin:0!important; padding:12px 18px!important;
+        border:0!important; border-radius:28px!important; background:#145e4e!important;
+        color:white!important; text-align:center!important; white-space:normal!important;
+        overflow-wrap:anywhere!important; cursor:pointer!important;
+        font:600 16px/1.5 'Google Sans',system-ui,sans-serif!important;`;
     back.onclick = () => location.replace(home);
     shield.append(heading, back);
     shield.addEventListener("cancel", event => event.preventDefault());
-    style.textContent += "dialog[data-impulse]::backdrop{background:#112e29}";
+    style.textContent += `
+        dialog[data-impulse]::backdrop{background:#112e29!important}
+        dialog[data-impulse] > button::before,dialog[data-impulse] > button::after{content:none!important}
+        dialog[data-impulse] > button:focus-visible{outline:3px solid #145e4e!important;outline-offset:3px!important}`;
     shield.dataset.impulse = "";
     const domain = new URL(home).hostname.replace(/^(www|m|old|chat)\./, "");
     const mainHost = ["www.", "m.", "old.", ""].some(prefix => location.hostname === prefix + domain)
@@ -353,6 +375,7 @@ function installFocus(options) {
             if (!shield.isConnected) document.body.append(shield);
             const message = clip ? "Short videos are off" : story ? "Stories are off" : "Your feed is off";
             if (heading.textContent !== message) heading.textContent = message;
+            if (shield.ariaLabel !== message) shield.ariaLabel = message;
             if (!shield.open) {
                 shield.showModal();
             }

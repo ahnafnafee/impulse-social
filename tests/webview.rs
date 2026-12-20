@@ -14,6 +14,11 @@ use tao::{
 use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows, http::Response};
 
 const FIXTURE: &str = r#"<!doctype html>
+<style>
+dialog { width: 800px !important; padding: 80px !important }
+button { height: 30px !important; max-height: 30px !important; line-height: 30px !important; padding: 14px !important }
+button::before { content: 'site icon' }
+</style>
 <a id="clip" href="/shorts/123">Short</a>
 <a id="regular" href="/watch?v=123">Watch</a>
 <aside id="related">Related videos</aside>
@@ -41,7 +46,17 @@ window.addEventListener('load', () => {
             dispatchEvent(new PopStateEvent('popstate'));
             return document.querySelector('dialog[data-impulse]:modal');
         };
-        if (!route('/shorts/123')?.textContent.includes('Short videos')) throw Error('shield');
+        const shield = route('/shorts/123');
+        if (!shield?.textContent.includes('Short videos')) throw Error('shield');
+        if (shield.offsetWidth > innerWidth - 32) throw Error('shield overflows viewport');
+        const button = shield.querySelector('button');
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const label = range.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        if (box.height < 48 || label.top < box.top || label.bottom > box.bottom ||
+            Math.abs(label.top + label.bottom - box.top - box.bottom) > 6 ||
+            Math.abs(label.left + label.right - box.left - box.right) > 4) throw Error('shield label misaligned');
         if (route('/feed/subscriptions')) throw Error('shield still visible');
         window.ipc.postMessage('passed');
     } catch (error) { window.ipc.postMessage(String(error)); }
