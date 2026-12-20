@@ -41,13 +41,27 @@ jobs:
         run: rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target aarch64-linux-android,x86_64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
+          prefix-key: r28c
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - name: Install Android SDK and NDK
         run: |
-          bin="$ANDROID_HOME/ndk/29.0.13599879/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" || ! -x "$bin/aarch64-linux-android26-clang" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.13599879'
+          set -euo pipefail
+          ndk=28.2.13676358
+          bin="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          jar="$ANDROID_HOME/platforms/android-36/android.jar"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          if [[ ! -f "$jar" || ! -x "$aapt" || ! -x "$bin/aarch64-linux-android26-clang" || ! -x "$bin/x86_64-linux-android26-clang" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' "ndk;$ndk"
           fi
+          test -s "$jar"
+          "$aapt" version
+          # sdkmanager can exit successfully after skipping a requested package.
+          for arch in aarch64 x86_64; do
+            cc="$bin/$arch-linux-android26-clang"
+            test -x "$cc" || { echo "::error::Missing linker $cc"; exit 1; }
+            echo 'int probe(void) { return 0; }' | "$cc" -x c - -fPIC -shared -o "$RUNNER_TEMP/$arch.so"
+          done
           echo "NDK_BIN=$bin" >> "$GITHUB_ENV"
       - name: Compile both Rune libraries
         env:
