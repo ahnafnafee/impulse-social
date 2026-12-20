@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.*
@@ -244,18 +245,25 @@ class BrowserActivity : Activity() {
         }
         titleView = label(16f).apply {
             text = site.name
+            includeFontPadding = false
+            fontVariationSettings = "'wght' 600"
             setSingleLine()
-            ellipsize = TextUtils.TruncateAt.END
+            ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        clock = label(13f)
+        clock = label(12f).apply {
+            includeFontPadding = false
+            setTextColor(Color.rgb(66, 96, 85))
+            fontFeatureSettings = "tnum"
+        }
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(4), dp(4), dp(8), dp(4))
             addView(icon("Back") { previous() })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
+                setPaddingRelative(dp(4), 0, dp(4), 0)
                 addView(titleView)
-                addView(clock)
+                addView(clock, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(icon("Reload") { web.reload() })
             addView(icon("End session") { finish() })
@@ -292,13 +300,13 @@ class BrowserActivity : Activity() {
                             drawLine(15f,24f,23f,32f,paint)
                         }
                         "Reload" -> {
-                            drawArc(15f,15f,33f,33f,0f,315f,false,paint)
+                            drawArc(15f,15f,33f,33f,12f,306f,false,paint)
                             drawLine(31f,12f,31f,18f,paint)
                             drawLine(31f,18f,25f,18f,paint)
                         }
                         else -> {
-                            drawLine(17f,17f,31f,31f,paint)
-                            drawLine(17f,31f,31f,17f,paint)
+                            drawLine(18f,18f,30f,30f,paint)
+                            drawLine(18f,30f,30f,18f,paint)
                         }
                     }
                 }
@@ -312,8 +320,11 @@ class BrowserActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 setColor(if (close) Color.rgb(0, 105, 81) else Color.TRANSPARENT)
             }
-            background = RippleDrawable(android.content.res.ColorStateList.valueOf(0x33182D25),
-                circle, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) })
+            // Keep the full 48 dp touch target around a smaller visible circle.
+            background = InsetDrawable(RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33182D25),
+                circle, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            ), dp(5))
             setOnClickListener { action() }
         }
     }
