@@ -47,19 +47,26 @@ cargo run --bin impulse-social --locked
 
 ## Supported sites
 
-Tap a site to open it. Use the tune icon beside its name to change what you see.
+Tap a site to open it. Use the tune icon beside its name to choose where you start.
 
-| Site | Opens to | Site-specific filters |
+| Site | Default | Other starting pages |
 | --- | --- | --- |
-| Instagram | Direct inbox | Reels and stories |
-| YouTube | Subscriptions | Shorts and related videos |
-| Reddit | Messages | Video posts and suggested groups |
-| Facebook | Messages | Reels and stories |
+| Instagram | Direct | Activity, Search |
+| YouTube | Subscriptions | Watch later, History |
+| Reddit | Messages | Saved, Chat |
+| Facebook | Messages | Marketplace, Events, Groups |
+| Pinterest | Search | Updates, Inbox |
+| Threads | Search | Activity, Saved |
+| TikTok | Inbox | Following, Search |
+| Tumblr | Inbox | Likes, Following |
+
+Pinterest, Threads, TikTok, and Tumblr are experimental. Signed-in behavior may vary by account and WebView.
 
 ## Features
 
-- [Choose filters per site](docs/user-guide.md#choose-what-to-hide) for home feeds, sponsored posts, comments, autoplay, and engagement counts.
-- Hide elements with custom CSS selectors. On Android, block ad domains inside the app's WebView.
+- [Choose filters per site](docs/user-guide.md#choose-what-to-hide) for feeds, short videos, sponsored posts, comments, and autoplay.
+- [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs, Reels rows, and suggested groups.
+- [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts), write CSS selectors, or block ad domains inside Android WebView.
 - [Set an optional timer](docs/user-guide.md#timer-and-daily-goal) and track seven days of activity against your daily goal.
 
 The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune) and Google Sans. Filters run inside Impulse Social. No Impulse account or subscription is required. [How local data works](docs/user-guide.md#local-data)
@@ -69,7 +76,7 @@ The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/run
 <a href="docs/android-home.png"><img src="docs/android-home.png" width="260" alt="Android home screen"></a>
 <a href="docs/android-filters.png"><img src="docs/android-filters.png" width="260" alt="YouTube filter controls on Android"></a>
 
-[Windows dashboard](docs/home.png) · [Watch the demo](.github/assets/impulse-demo.mp4) · [Promo kit](promo/README.md)
+[Facebook controls](docs/facebook-advanced.png) · [Windows dashboard](docs/home.png) · [Watch the demo](.github/assets/impulse-demo.mp4) · [Promo kit](promo/README.md)
 
 ## Contributing
 

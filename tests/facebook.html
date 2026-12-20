@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facebook filter check</title>
+<style>
+  body { margin: 0 auto; padding: 20px; max-width: 480px; background: #f4f9f6; color: #123731; font: 17px/1.45 "Google Sans", sans-serif }
+  h1 { margin: 0 0 14px; font-size: 26px }
+  p { margin: 3px 0; padding: 8px 14px; border-radius: 14px; background: white; display: flex; justify-content: space-between }
+  strong { color: #126453 }
+  button { font: inherit; padding: 12px 28px; border: 0; border-radius: 24px; background: #126453; color: white }
+  output { align-self: center }
+  #samples { position: absolute; top: -2000px; pointer-events: none }
+</style>
+<h1>Facebook filter check</h1>
+<main></main>
+<p><button type="button" aria-label="Like">Like</button><output>0 clicks</output></p>
+<div id="samples" inert>
+  <nav role="navigation">
+    <a href="/reels/" data-check="Reels tab">Reels <span role="status" data-check="Reels badge">3</span></a>
+  </nav>
+  <div role="feed">
+    <div role="article" data-check="Reels feed row"><a href="/reel/42">Reel</a></div>
+    <div data-pagelet="FeedComposer" data-check="Post composer">Write a post</div>
+    <div data-pagelet="SuggestedAccounts" data-check="Suggestions">Accounts to follow</div>
+    <div role="article" data-check="Sponsored post"><span aria-label="Sponsored">Ad</span></div>
+    <div class="promo" data-check="Custom .promo">Promotion</div>
+    <div role="article" data-check="Normal post">A friend's update</div>
+  </div>
+</div>
+<script>
+  let clicks = 0;
+  document.querySelector("button").addEventListener("click", () => {
+    clicks++;
+    document.querySelector("output").textContent = clicks === 1 ? "1 click" : clicks + " clicks";
+  });
+  const rows = Array.from(document.querySelectorAll("[data-check]"), node => {
+    const row = document.createElement("p");
+    const status = document.createElement("strong");
+    row.append(node.dataset.check, status);
+    document.querySelector("main").append(row);
+    return {node, status};
+  });
+  function check() {
+    for (const {node, status} of rows) {
+      // Distinguish the badge's own rule from hiding the entire tab.
+      const value = getComputedStyle(node).display === "none" ? "Hidden"
+        : node.getClientRects().length ? "Visible" : "Parent hidden";
+      if (status.textContent !== value) status.textContent = value;
+    }
+  }
+  window.addEventListener("load", check);
+  setInterval(check, 500);
+</script>
+</html>

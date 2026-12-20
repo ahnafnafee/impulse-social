@@ -2,9 +2,49 @@ package org.impulse.social
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AdRulesTest {
+    @Test fun destinationsMatchSiteOrderAndStayInScope() {
+        assertEquals(listOf("Instagram", "YouTube", "Reddit", "Facebook", "Pinterest",
+            "Threads", "TikTok", "Tumblr"), sites.map { it.name })
+        assertEquals(25, sites.sumOf { it.destinations.size })
+        for (site in sites) {
+            assertEquals(site.landing(0), site.landing(-1))
+            assertEquals(site.landing(0), site.landing(999))
+            for ((index, url) in site.destinations.withIndex()) {
+                assertEquals(url, site.landing(index))
+                assertTrue(url, site.accepts(url))
+                assertFalse(site.accepts(url.replace("https:", "http:")))
+                assertFalse(site.accepts(url.replace("https://", "https://user@")))
+                assertTrue(sites.none { it != site && it.accepts(url) })
+            }
+        }
+        assertEquals("https://www.instagram.com/explore/search/", sites[0].landing(2))
+        assertEquals("https://www.youtube.com/playlist?list=WL", sites[1].landing(1))
+        assertEquals("https://chat.reddit.com/", sites[2].landing(2))
+        assertEquals("https://www.facebook.com/groups/", sites[3].landing(3))
+        assertFalse(sites[5].accepts("https://www.threads.com.example.org/"))
+        assertFalse(sites[6].accepts("https://www.tiktok.com:8090/"))
+    }
+    @Test fun pauseDisablesScriptsNetworkRulesAndPlaybackGuard() {
+        val custom = "||ads.example.org^"
+        val paused = SessionFilters(true, true, true, custom)
+        assertFalse(paused.enabled)
+        assertFalse(paused.requireGesture)
+        assertNull(paused.rules)
+        val active = SessionFilters(false, true, true, custom)
+        assertTrue(active.enabled)
+        assertTrue(active.requireGesture)
+        assertTrue(active.rules!!.blocks("ads.example.org"))
+        val cosmeticOnly = SessionFilters(false, false, false, custom)
+        assertTrue(cosmeticOnly.enabled)
+        assertFalse(cosmeticOnly.requireGesture)
+        assertNull(cosmeticOnly.rules)
+    }
+
     @Test fun blocksHostAndDescendants() {
         val rules = AdRules(".sponsored\n ||ads.example.org^ \n||Example.NET^")
         assertTrue(rules.blocks("tracker.doubleclick.net"))

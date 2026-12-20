@@ -11,11 +11,17 @@ function page(options) {
     const location = new URL(options.home);
     location.replace = url => { location.href = url; };
     class HTMLMediaElement {
+        loop = true;
+        tagName = "VIDEO";
         paused = false;
         autoplay = true;
         pause() { this.paused = true; }
     }
     const media = new HTMLMediaElement();
+    class MutationObserver {
+        constructor(callback) { events.mutate = callback; }
+        observe() {}
+    }
     const window = { addEventListener(name, fn) { events[name] = fn; } };
     window.top = window;
     const document = {
@@ -34,20 +40,28 @@ function page(options) {
             if (selector === "[broken") throw new SyntaxError("Malformed selector");
             return this.login && selector.includes("password") ? {} : null;
         },
+        createTreeWalker(root) {
+            return {
+                nextNode() {
+                    if (this.currentNode) return false;
+                    this.currentNode = {data: root.textContent, parentElement: root};
+                    return true;
+                }
+            };
+        },
         querySelectorAll(selector) {
-            assert.equal(selector, "video, audio");
-            return [media];
+            return selector === "video, audio" ? [media] : [];
         },
     };
     let clock = 0;
     const inject = () => runInNewContext("(" + script + ")(options)", {
-        options, window, document, location, URL, HTMLMediaElement,
+        options, window, document, location, URL, HTMLMediaElement, MutationObserver, NodeFilter: {SHOW_TEXT: 4},
         performance: { now: () => clock },
         setInterval(fn) { assert.equal(events.tick, undefined); events.tick = fn; },
     });
     inject();
-    events.DOMContentLoaded();
-    return { ...elements, location, document, media, events, inject, advance(ms) { clock += ms; } };
+    events.DOMContentLoaded?.();
+    return { ...elements, location, window, document, media, events, inject, advance(ms) { clock += ms; } };
 }
 
 for (const [site, home, clip, feed] of [
@@ -55,13 +69,17 @@ for (const [site, home, clip, feed] of [
     ["YouTube", "https://www.youtube.com/feed/subscriptions", "/shorts/123", "/feed/trending"],
     ["Reddit", "https://www.reddit.com/message/inbox/", "/shorts/123", "/r/popular/"],
     ["Facebook", "https://www.facebook.com/messages/", "/reels/123", "/watch/"],
+    ["Pinterest", "https://www.pinterest.com/search/pins/", "/watch/123", "/ideas/"],
+    ["Threads", "https://www.threads.com/search", "/video/123", "/for-you/"],
+    ["TikTok", "https://www.tiktok.com/messages", "/@sample/video/123", "/foryou/"],
+    ["Tumblr", "https://www.tumblr.com/inbox", "/tv/123", "/dashboard/"],
 ]) {
     test(site + " protects route changes and returns to the destination", () => {
         const p = page({site, home, short: true, feed: true, gray: true});
         assert.equal(p.dialog.open, false);
         assert.equal(p.media.paused, false);
         assert.match(p.style.textContent, /grayscale\(1\)/);
-        assert.match(p.style.textContent, /display:none/);
+        if (site !== "Facebook") assert.match(p.style.textContent, /display:none/);
         p.location.pathname = clip;
         p.events.tick();
         assert.equal(p.dialog.open, true);
@@ -70,7 +88,7 @@ for (const [site, home, clip, feed] of [
         p.location.pathname = feed;
         p.events.popstate();
         assert.equal(p.p.textContent, "Your feed is off");
-        assert.equal(p.button.textContent, site === "YouTube" ? "Back to subscriptions" : "Back to messages");
+        assert.equal(p.button.textContent, "Back to " + ({YouTube: "subscriptions", Pinterest: "search", Threads: "search"}[site] || "messages"));
         p.button.onclick();
         assert.equal(p.location.href, home);
         p.events.tick();
@@ -121,8 +139,8 @@ for (const [site, home, clip, feed] of [
         const custom = ".promo\n[broken\n||example.com^\nmain{}body\n@import 'url'\n/*\n#banner\n";
         const p = page({site, home, custom});
         p.inject();
-        assert.match(p.style.textContent, /\.promo\{display:none!important\}/);
-        assert.match(p.style.textContent, /#banner\{display:none!important\}/);
+        assert.match(p.style.textContent, /\.promo\)\{display:none!important\}/);
+        assert.match(p.style.textContent, /#banner\)\{display:none!important\}/);
         assert.doesNotMatch(p.style.textContent, /broken|example\.com|main|body|@import|\/\*/);
     });
 
@@ -141,4 +159,90 @@ for (const [site, home, clip, feed] of [
         events.play({target: media});
         assert.equal(media.paused, true);
     });
+
+    test(site + " bypasses all filters when paused", () => {
+        const p = page({site, home, short: true, paused: true, autoplay: true, advanced: ["no_loop"]});
+        assert.deepEqual(p.events, {});
+        assert.equal(p.style, undefined);
+        assert.equal(p.media.loop, true);
+    });
+
+    test(site + " initializes playback and removes restored loop attributes", () => {
+        const {media, events} = page({site, home, speed: 150, advanced: ["mute", "no_loop"]});
+        assert.equal(media.muted, true);
+        assert.equal(media.loop, false);
+        assert.equal(media.playbackRate, 1.5);
+        media.muted = false;
+        media.loop = true;
+        events.mutate([{type:"attributes", target:media}]);
+        assert.equal(media.loop, false);
+        assert.equal(media.muted, false);
+    });
 }
+
+const instagram = { site: "Instagram", home: "https://www.instagram.com/explore/search/", landing: 2 };
+test("selected destinations are accessible with feed filtering on", () => {
+    for (const opts of [instagram, {site:"Reddit", home:"https://chat.reddit.com/", landing:2}]) {
+        const p = page({...opts, feed:true, short:true});
+        assert.equal(p.dialog.open, false);
+        assert.equal(p.button.textContent, opts.site === "Reddit" ? "Back to chat" : "Back to search");
+    }
+});
+
+test("Facebook controls shelves, tabs and actions independently of route blocking", () => {
+    const keys = "reels_rows reels_tab reels_badge watch_tab marketplace_tab groups_tab gaming_tab friends_tab notifications_tab memories people suggested_groups suggested_pages surveys composer contacts birthdays sponsored_market share reactions comments_box".split(" ");
+    const styles = new Set();
+    for (const key of keys) {
+        const p = page({site: "Facebook", home: "https://www.facebook.com/reels/", advanced:[key]});
+        assert.equal(p.dialog.open, false);
+        assert.match(p.style.textContent, /display:none/);
+        styles.add(p.style.textContent);
+    }
+    assert.equal(styles.size, keys.length);
+});
+
+test("click confirmations block cancellation, leave other actions alone and strip tracking", () => {
+    const p = page({...instagram, advanced:["confirm_like", "confirm_follow", "clean_links"]});
+    const link = {href:"https://www.instagram.com/p/abc?utm_source=abc&keep=2&igsh=3", getAttribute() {return this.label;}};
+    const action = label => {
+        link.label = label;
+        let blocked = false;
+        p.events.click({target: {closest: () => link}, preventDefault() {blocked=true;}, stopImmediatePropagation() {}});
+        return blocked;
+    };
+    p.window.confirm = () => false;
+    assert.equal(action("Like"), true);
+    assert.equal(link.href, "https://www.instagram.com/p/abc?keep=2");
+    assert.equal(action("Follow"), true);
+    assert.equal(action("Following"), false);
+    assert.equal(action("Unlike"), false);
+    p.window.confirm = () => true;
+    assert.equal(action("Like"), false);
+});
+
+test("dynamic post text and profile matching honor message exclusions", () => {
+    const p = page({...instagram, muted:"bad phrase\n@alice"});
+    const node = {
+        nodeType: 1, textContent: "Bad phrase",
+        closest(selector) { return selector.startsWith("article") ? this : null; },
+        matches(selector) { return selector.startsWith("article"); },
+        querySelectorAll(selector) {
+            return selector.startsWith("a[") ? [{closest:()=>node, getAttribute:()=>this.author}] : [];
+        },
+        toggleAttribute(key, hidden) { this.hidden = hidden; }
+    };
+    const add = () => p.events.mutate([{target:p.document, addedNodes:[node]}]);
+    add();
+    assert.equal(node.hidden,true);
+    node.textContent = "ordinary post";
+    node.author = "alice2";
+    add();
+    assert.equal(node.hidden,false);
+    node.author = "Alice";
+    add();
+    assert.equal(node.hidden,true);
+    p.location.pathname = "/direct/inbox/";
+    node.hidden = false;
+    add();
+    assert.equal(node.hidden,false);
+});

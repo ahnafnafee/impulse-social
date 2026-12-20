@@ -1,11 +1,14 @@
 function installFocus(options) {
     const {site, home, short, feed, gray, stories, autoplay, compact, custom} = options;
-    if (window.top !== window || location.protocol !== "https:") return;
+    if (options.paused || window.top !== window || location.protocol !== "https:") return;
+    const enabled = new Set(options.advanced || []);
     const installed = Symbol.for("impulse.social.filters");
     if (document[installed]) return;
     document[installed] = true;
     const selectors = {
         Instagram: {
+            destinations: ["messages", "activity", "search"],
+            suggestions: '[aria-label*="suggested" i], a[href^="/explore/people/"]',
             clips: 'a[href^="/reel/"], a[href^="/reels/"], article:has(a[href^="/reel/"])',
             ads: 'article:has([aria-label="Sponsored" i]), article:has(a[href*="/ads/about/"])',
             comments: 'article [aria-label="Comments" i], article ul ul, article textarea[aria-label*="comment" i]',
@@ -18,6 +21,8 @@ function installFocus(options) {
             feedPath: /^\/(explore|discover)(\/|$)/,
         },
         YouTube: {
+            destinations: ["subscriptions", "Watch later", "history"],
+            suggestions: '#related, ytd-watch-next-secondary-results-renderer, ytm-watch-next-secondary-results-renderer',
             clips: 'ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts], ytd-rich-item-renderer:has(a[href^="/shorts/"]), ytm-shorts-lockup-view-model, a[href^="/shorts"]',
             ads: 'ytd-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, #masthead-ad, #player-ads',
             comments: 'ytd-comments, ytm-comment-section-renderer, ytm-comments-entry-point-header-renderer, #comments',
@@ -29,6 +34,8 @@ function installFocus(options) {
             feedPath: /^\/feed\/(trending|explore)(\/|$)/,
         },
         Reddit: {
+            destinations: ["messages", "saved posts", "chat"],
+            suggestions: 'shreddit-recommended-communities, related-communities, shreddit-post[recommendation-source]',
             clips: 'shreddit-post[post-type="video"], a[href^="/shorts/"]',
             ads: 'shreddit-ad-post, shreddit-dynamic-ad-link, .promotedlink, [data-testid="ad-post"]',
             comments: 'shreddit-comment-tree, shreddit-comments-page-ad, .commentarea, [data-testid="comments-page-comment-root"]',
@@ -40,20 +47,109 @@ function installFocus(options) {
             feedPath: /^\/(r\/(all|popular)|best|hot|new|top|rising)(\/|$)/,
         },
         Facebook: {
-            clips: 'a[href^="/reel/"], a[href^="/reels/"], [role="article"]:has(a[href^="/reel/"])',
+            destinations: ["messages", "Marketplace", "events", "groups"],
+            suggestions: '[data-pagelet*="Suggested"], [aria-label="People you may know" i]',
             ads: '[role="article"]:has([aria-label="Sponsored" i]), [role="article"]:has(a[href*="/ads/about/"])',
             comments: '[aria-label^="Comment by " i], [aria-label^="Comments on " i], [data-sigil="comments-container"]',
             counts: '[aria-label^="All reactions" i], [aria-label$=" reactions" i], [aria-label$=" views" i]',
             stories: 'a[href^="/stories/"], [aria-label="Stories" i], [data-pagelet="Stories"]',
             storyPath: /^\/stories(\/|$)/,
-            nav: 'a[href^="/watch/"], a[href^="/gaming/"], a[href^="/marketplace/"]',
+            nav: '[role="navigation"] a[href^="/watch/"], [role="navigation"] a[href^="/gaming/"], [role="navigation"] a[href^="/marketplace/"]',
             media: '[role="feed"] [role="article"] img, [role="feed"] [role="article"] video',
             clipPath: /^\/reels?(\/|$)/,
             feedPath: /^\/(watch|gaming|feeds|home\.php)(\/|$)/,
         },
+        Pinterest: {
+            destinations: ["search", "updates", "messages"],
+            suggestions: '[data-test-id="relatedPins"], [data-test-id="more-ideas"]',
+            clips: '[data-test-id="pin"]:has(video), a[href^="/watch/"]',
+            ads: '[data-test-id="promoted-pin"], [data-test-id="pin"]:has([aria-label*="Promoted" i])',
+            comments: '[data-test-id="comments"], [data-test-id="comments-section"]',
+            counts: '[data-test-id="reaction-count"], [data-test-id="save-count"]',
+            stories: '[data-test-id="idea-pin"], [data-test-id="story-pin"]',
+            nav: 'a[href^="/ideas/"], a[href^="/today/"]',
+            media: '[data-test-id="pin"] img, [data-test-id="pin"] video',
+            clipPath: /^\/watch(\/|$)/,
+            feedPath: /^\/(ideas|today|explore)(\/|$)/,
+        },
+        Threads: {
+            destinations: ["search", "activity", "saved posts"],
+            suggestions: '[aria-label^="Suggested" i], [aria-label="Who to follow" i]',
+            clips: '[data-pressable-container]:has(video), a[href^="/reels/"]',
+            ads: '[data-pressable-container]:has([aria-label="Sponsored" i])',
+            comments: '[aria-label="Replies" i], [data-testid="replies"]',
+            counts: '[aria-label$=" likes" i], [aria-label$=" replies" i], [aria-label$=" views" i]',
+            stories: '[aria-label*="Trending" i], a[href^="/trending"]',
+            nav: 'a[href^="/explore"], a[href^="/for-you"]',
+            media: '[data-pressable-container] img, [data-pressable-container] video',
+            clipPath: /^\/(reels?|videos?)(\/|$)/,
+            feedPath: /^\/(for-you|explore)(\/|$)/,
+        },
+        TikTok: {
+            destinations: ["messages", "Following", "search"],
+            suggestions: '[data-e2e="suggest-accounts"], [data-e2e="recommend-list"]',
+            clips: '[data-e2e="user-post-item"]:has(a[href*="/video/"]), [data-e2e="recommend-list-item"]:has(video)',
+            ads: '[data-e2e="ad-container"], [data-e2e="recommend-list-item"]:has([data-e2e="ad-tag"])',
+            comments: '[data-e2e="comment-list"], [data-e2e="comment-input"]',
+            counts: '[data-e2e="like-count"], [data-e2e="comment-count"], [data-e2e="video-views"], [data-e2e="share-count"]',
+            stories: '[data-e2e="story-avatar"], [data-e2e="story-list"]',
+            nav: 'a[href="/explore"], a[href="/foryou"]',
+            media: '[data-e2e="user-post-item"] img, [data-e2e="recommend-list-item"] video',
+            clipPath: /^\/(@[^/]+\/)?video(\/|$)/,
+            feedPath: /^\/(foryou|explore)(\/|$)/,
+        },
+        Tumblr: {
+            destinations: ["messages", "likes", "Following"],
+            suggestions: '[data-testid="recommended-blogs"], [aria-label="Recommended blogs" i]',
+            clips: 'article:has(video), a[href^="/tv"]',
+            ads: '[data-testid="ad-unit"], article:has([aria-label="Sponsored" i])',
+            comments: '[data-testid="notes"], [aria-label="Replies" i]',
+            counts: '[data-testid="note-count"], [aria-label$=" notes" i]',
+            stories: '[data-testid="radar"], [aria-label="Radar" i]',
+            nav: 'a[href="/explore"], a[href="/trending"]',
+            media: 'article img, article video',
+            clipPath: /^\/(tv|video)(\/|$)/,
+            feedPath: /^\/(dashboard|explore|trending)(\/|$)/,
+        },
     }[site];
+    if (!selectors) return;
     const style = document.createElement("style");
-    const hide = short ? [selectors.clips] : [];
+    const hide = short && selectors.clips ? [selectors.clips] : [];
+    const post = 'article, [role="article"], [data-pressable-container], [data-test-id="pin"], [data-e2e="recommend-list-item"], shreddit-post, ytd-rich-item-renderer, ytd-video-renderer';
+    const common = {
+        suggestions: selectors.suggestions + ', [aria-label="Suggested for you" i], [aria-label="Suggested accounts" i]',
+        badges: '[data-testid="notification-badge"], [data-e2e="inbox-badge"], [aria-label*="unread notification" i] [role="status"], .notification-badge, #notification-count',
+        live: 'a[href="/live"], a[href^="/live/"], [data-e2e="live-container"], ytd-rich-item-renderer:has([overlay-style="LIVE"]), [aria-label="Live videos" i]',
+        shopping: 'a[href^="/shop/"], a[href="/shop"], [data-e2e="shop-tab"], [aria-label="Shop now" i], ytd-merch-shelf-renderer',
+        hide_images: ':is(' + post + ') img, ytd-thumbnail img, yt-thumbnail-view-model img',
+        hide_video: 'video, ytd-player, [data-e2e="video-player"]',
+    };
+    const tabs = '[role="navigation"] ';
+    const facebook = {
+        reels_rows: '[role="feed"] [role="article"]:has(a[href^="/reel/"]), [data-pagelet*="Reels"], [aria-label="Reels shelf" i]',
+        reels_tab: tabs + 'a[href^="/reels"]',
+        reels_badge: 'a[href^="/reels"] [role="status"], a[href^="/reels"] [data-visualcompletion="ignore"]',
+        watch_tab: tabs + 'a[href^="/watch"]',
+        marketplace_tab: tabs + 'a[href^="/marketplace"]',
+        groups_tab: tabs + 'a[href^="/groups"]',
+        gaming_tab: tabs + 'a[href^="/gaming"]',
+        friends_tab: tabs + 'a[href^="/friends"]',
+        notifications_tab: tabs + 'a[href^="/notifications"], [role="banner"] [aria-label="Notifications" i]',
+        memories: 'a[href^="/memories"], a[href^="/onthisday"], [aria-label="Memories" i]',
+        people: '[aria-label="People you may know" i], [data-pagelet*="PeopleYouMayKnow"]',
+        suggested_groups: '[aria-label="Suggested groups" i], [data-pagelet*="SuggestedGroups"]',
+        suggested_pages: '[aria-label="Suggested pages" i], [data-pagelet*="SuggestedPages"]',
+        surveys: '[aria-label="Survey" i], [aria-label="Poll" i], [data-pagelet*="Survey"]',
+        composer: '[data-pagelet="FeedComposer"], [aria-label="Create a post" i]',
+        contacts: '[aria-label="Contacts" i], [data-pagelet="ChatSidebar"]',
+        birthdays: 'a[href^="/events/birthdays"], [aria-label="Birthdays" i]',
+        sponsored_market: '[data-pagelet*="Marketplace"] [role="listitem"]:has([aria-label="Sponsored" i])',
+        share: '[role="article"] [aria-label="Share" i], [role="article"] [aria-label^="Send this to" i]',
+        reactions: '[role="article"] [aria-label="Like" i], [role="article"] [aria-label="React" i]',
+        comments_box: '[role="textbox"][aria-label*="comment" i], [role="textbox"][aria-label^="Reply to" i]',
+    };
+    const rules = site === "Facebook" ? {...common, ...facebook} : common;
+    for (const [key, css] of Object.entries(rules)) if (enabled.has(key)) hide.push(css);
     for (const key of ["ads", "comments", "counts", "stories", "nav"]) {
         if (options[key]) hide.push(selectors[key]);
     }
@@ -70,27 +166,137 @@ function installFocus(options) {
             }
         }
     }
+    const muted = (options.muted || "").toLowerCase().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (muted.length) hide.push("[data-impulse-muted]");
     style.textContent = [
-        ...hide.map(selector => selector + "{display:none!important}"),
+        ...hide.map(selector => ":is(" + selector + "){display:none!important}"),
         compact ? selectors.media + "{max-height:160px!important;object-fit:contain!important}" : "",
         gray ? "html::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:2147483647;backdrop-filter:grayscale(1)}" : "",
     ].join("\n");
 
-    if (autoplay) {
-        // Preserve playback started with a tap, click, or keyboard shortcut.
-        let gesture = -Infinity;
-        function record(event) {
-            if (event.isTrusted) gesture = performance.now();
+    let gesture = -Infinity;
+    function record(event) {
+        if (event.isTrusted) gesture = performance.now();
+    }
+    if (autoplay) document.addEventListener("keydown", record, true);
+    if (autoplay || ["clean_links", "confirm_like", "confirm_follow"].some(key => enabled.has(key))) {
+        document.addEventListener("click", event => {
+            record(event);
+            const target = event.target?.closest?.('button, [role="button"], a[href]');
+            if (!target) return;
+            if (enabled.has("clean_links") && typeof target.href === "string" && target.href) {
+                let url;
+                try { url = new URL(target.href, location.href); } catch { /* Leave malformed links alone. */ }
+                if (url && /^https?:$/.test(url.protocol)) {
+                    for (const key of [...url.searchParams.keys()]) {
+                        if (/^(utm_.+|fbclid|gclid|igsh|igshid|ttclid|msclkid|mc_cid|mc_eid)$/i.test(key)) {
+                            url.searchParams.delete(key);
+                        }
+                    }
+                    if (url.href !== target.href) target.href = url.href;
+                }
+            }
+            const label = (target.getAttribute("aria-label") || target.querySelector("svg[aria-label]")?.getAttribute("aria-label") || target.textContent).trim();
+            const like = enabled.has("confirm_like") && /^(like|upvote)(\s+(this|post|video|comment|\d)\b.*)?$/i.test(label);
+            const follow = enabled.has("confirm_follow") && /^(follow|subscribe)(\s+.*)?$/i.test(label);
+            if ((like || follow) && !window.confirm(like ? "Like this post?" : "Follow this account?")) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        }, true);
+    }
+
+    const speed = Number(options.speed) / 100;
+    const noLoop = enabled.has("no_loop");
+    const silent = enabled.has("mute");
+    const videoRules = noLoop || silent || enabled.has("hide_video") || (speed > 0 && speed !== 1);
+    const seen = new WeakSet();
+    function configure(media) {
+        if (noLoop && media.loop) media.loop = false;
+        if (!seen.has(media)) {
+            seen.add(media);
+            if (silent) media.muted = true;
+            if (speed >= 0.25 && speed <= 4 && speed !== 1) {
+                media.defaultPlaybackRate = speed;
+                media.playbackRate = speed;
+            }
         }
-        document.addEventListener("click", record, true);
-        document.addEventListener("keydown", record, true);
+        if (enabled.has("hide_video") && media.tagName === "VIDEO" && !media.paused) media.pause();
+    }
+    if (autoplay || videoRules) {
         document.addEventListener("play", event => {
             const media = event.target;
-            if (!(media instanceof HTMLMediaElement) || performance.now() - gesture < 1500) return;
+            if (!(media instanceof HTMLMediaElement)) return;
+            if (videoRules) configure(media);
+            if (!autoplay || performance.now() - gesture < 1500) return;
             media.autoplay = false;
             media.pause();
             media.controls = true;
         }, true);
+    }
+
+    // Recheck only changed posts and newly inserted branches. Keep replies
+    // independent of their parent post when matching words and authors.
+    const item = post + ', shreddit-comment, ytd-comment-view-model, [data-e2e="comment-item"], [aria-label^="Comment by " i], [data-testid="comment"]';
+    const authors = new Set(muted.filter(s => s.startsWith("@")).map(s => s.slice(1)));
+    const words = muted.filter(s => !s.startsWith("@"));
+    function checkItem(node) {
+        if (node.closest('[role="log"], [data-e2e="chat-list"], [aria-label="Messages" i]')) return;
+        const belongs = child => child.closest(item) === node;
+        let match = authors.size && [...node.querySelectorAll('a[href^="/"], [data-username]')].some(link => {
+            if (!belongs(link)) return false;
+            const handle = link.getAttribute("data-username") || (link.getAttribute("href") || "")
+                .match(/^\/(?:u\/|user\/|blog\/)?@?([^/?#]+)\/?(?:[?#].*)?$/i)?.[1];
+            return handle && authors.has(handle.toLowerCase());
+        });
+        if (!match && words.length) {
+            const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+            let content = "";
+            while (walker.nextNode()) {
+                const parent = walker.currentNode.parentElement;
+                if (belongs(parent) && !parent.closest('script, style, textarea, [contenteditable="true"]')) {
+                    content += " " + walker.currentNode.data;
+                }
+            }
+            const text = content.toLowerCase().replace(/\s+/g, " ");
+            match = words.some(word => text.includes(word));
+        }
+        node.toggleAttribute("data-impulse-muted", Boolean(match));
+    }
+    const messages = () => /^(chat\.reddit\.com|(?:www\.)?messenger\.com)$/.test(location.hostname)
+        || /^\/(direct|messages?|chat|inbox|messaging)(\/|$)/i.test(location.pathname);
+    function scan(root) {
+        if (videoRules) {
+            if (root.matches?.("video, audio")) configure(root);
+            root.querySelectorAll("video, audio").forEach(configure);
+        }
+        if (muted.length && !messages()) {
+            if (root.matches?.(item)) checkItem(root);
+            root.querySelectorAll(item).forEach(checkItem);
+        }
+    }
+    if (videoRules || muted.length) {
+        const observer = new MutationObserver(records => {
+            const changed = new Set();
+            for (const change of records) {
+                if (change.type === "attributes") {
+                    if (change.target instanceof HTMLMediaElement) configure(change.target);
+                    continue;
+                }
+                if (muted.length && !messages()) {
+                    const parent = change.target.parentElement;
+                    const affected = (change.target.nodeType === 1 ? change.target : parent)?.closest(item);
+                    if (affected) changed.add(affected);
+                }
+                for (const node of change.addedNodes) if (node.nodeType === 1) scan(node);
+            }
+            changed.forEach(checkItem);
+        });
+        observer.observe(document, {
+            childList: true, subtree: true, characterData: Boolean(muted.length),
+            ...(noLoop ? {attributes: true, attributeFilter: ["loop"]} : {}),
+        });
+        scan(document);
     }
 
     // Handle both full navigations and single-page route changes. Do not
@@ -99,21 +305,29 @@ function installFocus(options) {
     shield.style.cssText = "position:fixed;inset:0;margin:auto;border:0;border-radius:32px;padding:40px;background:#e2f5ed;color:#153930;text-align:center;font:500 22px 'Google Sans',sans-serif";
     const heading = document.createElement("p");
     const back = document.createElement("button");
-    back.textContent = site === "YouTube" ? "Back to subscriptions" : "Back to messages";
+    back.textContent = "Back to " + (selectors.destinations[options.landing] || selectors.destinations[0]);
     back.style.cssText = "border:0;border-radius:32px;padding:14px 24px;background:#145e4e;color:white;font:500 16px 'Google Sans',sans-serif;cursor:pointer";
     back.onclick = () => location.replace(home);
     shield.append(heading, back);
     shield.addEventListener("cancel", event => event.preventDefault());
     style.textContent += "dialog[data-impulse]::backdrop{background:#112e29}";
     shield.dataset.impulse = "";
-    const domain = new URL(home).hostname.slice(4);
-    const mainHost = ["www.", "m.", "old.", ""].some(prefix => location.hostname === prefix + domain);
+    const domain = new URL(home).hostname.replace(/^(www|m|old|chat)\./, "");
+    const mainHost = ["www.", "m.", "old.", ""].some(prefix => location.hostname === prefix + domain)
+        || (site === "Threads" && /^(www\.)?threads\.net$/.test(location.hostname));
+    let previousPath = location.pathname;
     function apply() {
         if (!document.head || !document.body) return;
         if (!style.isConnected) document.head.append(style);
         const path = location.pathname.toLowerCase();
         const root = path === "/" && mainHost;
-        const feedPage = feed && (root || selectors.feedPath.test(path));
+        if (previousPath !== location.pathname && muted.length) {
+            previousPath = location.pathname;
+            if (messages()) document.querySelectorAll("[data-impulse-muted]").forEach(node => node.removeAttribute("data-impulse-muted"));
+            else scan(document);
+        }
+        const search = site === "Instagram" && /^\/explore\/search\/?$/.test(path);
+        const feedPage = feed && !search && (root || selectors.feedPath.test(path));
         const login = feedPage && document.querySelector('input[type="password"], form[action*="login"]');
         const clip = short && selectors.clipPath.test(path);
         const story = stories && selectors.storyPath?.test(path);

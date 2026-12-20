@@ -12,14 +12,18 @@ use wry::{NewWindowResponse, WebContext, WebViewBuilder};
 
 struct Site {
     name: &'static str,
-    home: &'static str,
+    destinations: &'static [&'static str],
     hosts: &'static [&'static str],
 }
 
-const SITES: [Site; 4] = [
+const SITES: [Site; 8] = [
     Site {
         name: "Instagram",
-        home: "https://www.instagram.com/direct/inbox/",
+        destinations: &[
+            "https://www.instagram.com/direct/inbox/",
+            "https://www.instagram.com/accounts/activity/",
+            "https://www.instagram.com/explore/search/",
+        ],
         hosts: &[
             "www.instagram.com",
             "instagram.com",
@@ -28,7 +32,11 @@ const SITES: [Site; 4] = [
     },
     Site {
         name: "YouTube",
-        home: "https://www.youtube.com/feed/subscriptions",
+        destinations: &[
+            "https://www.youtube.com/feed/subscriptions",
+            "https://www.youtube.com/playlist?list=WL",
+            "https://www.youtube.com/feed/history",
+        ],
         hosts: &[
             "www.youtube.com",
             "youtube.com",
@@ -41,7 +49,11 @@ const SITES: [Site; 4] = [
     },
     Site {
         name: "Reddit",
-        home: "https://www.reddit.com/message/inbox/",
+        destinations: &[
+            "https://www.reddit.com/message/inbox/",
+            "https://www.reddit.com/user/me/saved/",
+            "https://chat.reddit.com/",
+        ],
         hosts: &[
             "www.reddit.com",
             "reddit.com",
@@ -52,7 +64,12 @@ const SITES: [Site; 4] = [
     },
     Site {
         name: "Facebook",
-        home: "https://www.facebook.com/messages/",
+        destinations: &[
+            "https://www.facebook.com/messages/",
+            "https://www.facebook.com/marketplace/",
+            "https://www.facebook.com/events/",
+            "https://www.facebook.com/groups/",
+        ],
         hosts: &[
             "www.facebook.com",
             "facebook.com",
@@ -60,6 +77,58 @@ const SITES: [Site; 4] = [
             "accountscenter.facebook.com",
             "www.messenger.com",
             "messenger.com",
+        ],
+    },
+    Site {
+        name: "Pinterest",
+        destinations: &[
+            "https://www.pinterest.com/search/pins/",
+            "https://www.pinterest.com/news/",
+            "https://www.pinterest.com/messages/",
+        ],
+        hosts: &["www.pinterest.com", "pinterest.com", "m.pinterest.com"],
+    },
+    Site {
+        name: "Threads",
+        destinations: &[
+            "https://www.threads.com/search",
+            "https://www.threads.com/activity",
+            "https://www.threads.com/saved",
+        ],
+        hosts: &[
+            "www.threads.com",
+            "threads.com",
+            "m.threads.com",
+            "www.threads.net",
+            "threads.net",
+        ],
+    },
+    Site {
+        name: "TikTok",
+        destinations: &[
+            "https://www.tiktok.com/messages",
+            "https://www.tiktok.com/following",
+            "https://www.tiktok.com/search",
+        ],
+        hosts: &[
+            "www.tiktok.com",
+            "tiktok.com",
+            "m.tiktok.com",
+            "login.tiktok.com",
+        ],
+    },
+    Site {
+        name: "Tumblr",
+        destinations: &[
+            "https://www.tumblr.com/inbox",
+            "https://www.tumblr.com/likes",
+            "https://www.tumblr.com/following",
+        ],
+        hosts: &[
+            "www.tumblr.com",
+            "tumblr.com",
+            "m.tumblr.com",
+            "accounts.tumblr.com",
         ],
     },
 ];
@@ -80,6 +149,11 @@ impl Site {
 
 pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
     let destination = &SITES[site];
+    let home = destination
+        .destinations
+        .get(options.landing)
+        .copied()
+        .unwrap_or(destination.destinations[0]);
     let profile = ProjectDirs::from("", "", "Impulse Social")
         .expect("local application directory")
         .data_local_dir()
@@ -96,13 +170,13 @@ pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
 
     let mut options = serde_json::to_value(options).expect("serialize filter preferences");
     options["site"] = destination.name.into();
-    options["home"] = destination.home.into();
+    options["home"] = home.into();
     let view = WebViewBuilder::new_with_web_context(&mut context)
         .with_navigation_handler(move |raw| destination.accepts(&raw))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_download_started_handler(|_, _| false)
         .with_initialization_script(format!("({})({options});", include_str!("filter.js")))
-        .with_url(destination.home)
+        .with_url(home)
         .build(&window)
         .expect("open WebView2");
 
@@ -156,7 +230,9 @@ mod tests {
     fn destinations_are_in_scope_and_isolated() {
         for site in &SITES {
             for target in &SITES {
-                assert_eq!(site.accepts(target.home), site.name == target.name);
+                for url in target.destinations {
+                    assert_eq!(site.accepts(url), site.name == target.name);
+                }
             }
         }
     }

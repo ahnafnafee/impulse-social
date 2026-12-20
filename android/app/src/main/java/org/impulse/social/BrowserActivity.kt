@@ -50,8 +50,11 @@ internal class AdRules(custom: String) {
     }
 }
 
-private class Site(val name: String, val home: String, vararg allowed: String) {
+internal class Site(val name: String, paths: List<String>, vararg allowed: String) {
     private val hosts = allowed.toSet()
+    // Only a numeric index comes from preferences. The URL always comes from this catalog.
+    val destinations = paths.map { if (it.startsWith('/')) "https://${allowed.first()}$it" else it }
+    fun landing(index: Int) = destinations.getOrElse(index) { destinations.first() }
     fun accepts(raw: String): Boolean = runCatching {
         val uri = URI(raw)
         uri.scheme == "https" && uri.host in hosts && uri.rawUserInfo == null &&
@@ -61,18 +64,32 @@ private class Site(val name: String, val home: String, vararg allowed: String) {
     val origins = hosts.map { "https://$it" }.toSet()
 }
 
-private val sites = listOf(
-    Site("Instagram", "https://www.instagram.com/direct/inbox/",
+internal val sites = listOf(
+    Site("Instagram", listOf("/direct/inbox/", "/accounts/activity/", "/explore/search/"),
         "www.instagram.com", "instagram.com", "accountscenter.instagram.com"),
-    Site("YouTube", "https://www.youtube.com/feed/subscriptions",
+    Site("YouTube", listOf("/feed/subscriptions", "/playlist?list=WL", "/feed/history"),
         "www.youtube.com", "youtube.com", "m.youtube.com", "accounts.google.com",
         "consent.youtube.com", "accounts.youtube.com", "consent.google.com"),
-    Site("Reddit", "https://www.reddit.com/message/inbox/",
+    Site("Reddit", listOf("/message/inbox/", "/user/me/saved/", "https://chat.reddit.com/"),
         "www.reddit.com", "reddit.com", "old.reddit.com", "accounts.reddit.com", "chat.reddit.com"),
-    Site("Facebook", "https://www.facebook.com/messages/",
+    Site("Facebook", listOf("/messages/", "/marketplace/", "/events/", "/groups/"),
         "www.facebook.com", "facebook.com", "m.facebook.com", "accountscenter.facebook.com",
-        "www.messenger.com", "messenger.com")
+        "www.messenger.com", "messenger.com"),
+    Site("Pinterest", listOf("/search/pins/", "/news/", "/messages/"),
+        "www.pinterest.com", "pinterest.com", "m.pinterest.com"),
+    Site("Threads", listOf("/search", "/activity", "/saved"),
+        "www.threads.com", "threads.com", "m.threads.com", "threads.net", "www.threads.net"),
+    Site("TikTok", listOf("/messages", "/following", "/search"),
+        "www.tiktok.com", "tiktok.com", "m.tiktok.com", "login.tiktok.com"),
+    Site("Tumblr", listOf("/inbox", "/likes", "/following"),
+        "www.tumblr.com", "tumblr.com", "m.tumblr.com", "accounts.tumblr.com")
 )
+
+internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, custom: String) {
+    val enabled = !paused
+    val rules = if (enabled && ads) AdRules(custom) else null
+    val requireGesture = enabled && autoplay
+}
 
 @Suppress("DEPRECATION")
 class BrowserActivity : Activity() {
@@ -113,9 +130,11 @@ class BrowserActivity : Activity() {
         site = sites[selected]
         start = state?.getLong("start") ?: SystemClock.elapsedRealtime()
         limit = session.optLong("minutes", 0).coerceIn(0L, 180L) * 60
-        val options = (session.optJSONObject("options") ?: JSONObject())
-            .put("site", site.name).put("home", site.home)
-        val rules = if (options.optBoolean("ads")) AdRules(options.optString("custom")) else null
+        val options = session.optJSONObject("options") ?: JSONObject()
+        val landing = site.landing(options.optInt("landing", 0))
+        options.put("site", site.name).put("home", landing)
+        val filters = SessionFilters(options.optBoolean("paused"), options.optBoolean("ads"),
+            options.optBoolean("autoplay", true), options.optString("custom"))
         val source = assets.open("filter.js").bufferedReader().use { it.readText() }
         val script = """
             (() => {
@@ -138,11 +157,13 @@ class BrowserActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            mediaPlaybackRequiresUserGesture = options.optBoolean("autoplay", true)
+            mediaPlaybackRequiresUserGesture = filters.requireGesture
             blockNetworkLoads = fixture != null
         }
+        // Let WebView show native confirmation dialogs. Default permission requests stay denied.
+        web.webChromeClient = WebChromeClient()
         web.setDownloadListener { _, _, _, _, _ -> toast("Downloads are off in this browser.") }
-        val early = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        val early = filters.enabled && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (early) WebViewCompat.addDocumentStartJavaScript(web, script, site.origins)
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -152,12 +173,12 @@ class BrowserActivity : Activity() {
                 return true
             }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (fixture != null && request.isForMainFrame && request.url.toString() == site.home) {
+                if (fixture != null && request.isForMainFrame && request.url.toString() == landing) {
                     return WebResourceResponse("text/html", "UTF-8", 200, "OK",
                         mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(fixture.toByteArray()))
                 }
                 if (fixture != null || (request.isForMainFrame && !site.accepts(request.url.toString())) ||
-                    (!request.isForMainFrame && rules?.blocks(request.url.host) == true)) {
+                    (!request.isForMainFrame && filters.rules?.blocks(request.url.host) == true)) {
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(),
                         ByteArrayInputStream(byteArrayOf()))
                 }
@@ -171,10 +192,10 @@ class BrowserActivity : Activity() {
                     return
                 }
                 titleView.text = Uri.parse(url).host?.removePrefix("www.")
-                if (!early) view.evaluateJavascript(script, null)
+                if (filters.enabled && !early) view.evaluateJavascript(script, null)
             }
             override fun onPageFinished(view: WebView, url: String) {
-                if (site.accepts(url)) view.evaluateJavascript(script, null)
+                if (filters.enabled && site.accepts(url)) view.evaluateJavascript(script, null)
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) showError("Could not load ${site.name}. Check your connection and reload.")
@@ -188,7 +209,7 @@ class BrowserActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { previous() }
         }
-        if (fixture != null || state == null || web.restoreState(state) == null) web.loadUrl(site.home)
+        if (fixture != null || state == null || web.restoreState(state) == null) web.loadUrl(landing)
     }
 
     private fun label(size: Float) = TextView(this).apply {

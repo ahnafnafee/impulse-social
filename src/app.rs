@@ -5,7 +5,7 @@ mod ui;
 use chrono::{Days, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io,
     path::PathBuf,
@@ -13,13 +13,38 @@ use std::{
 };
 
 #[cfg(not(target_os = "android"))]
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 #[cfg(target_os = "android")]
 type Child = PathBuf;
+
+// Keep muted phrases and custom rules out of process listings. Closing stdin
+// after the write also signals the end of the JSON document to the browser.
+#[cfg(not(target_os = "android"))]
+fn spawn_with_options(command: &mut Command, options: &Options) -> io::Result<Child> {
+    use std::io::Write;
+    let bytes = serde_json::to_vec(options)?;
+    let mut child = command.stdin(Stdio::piped()).spawn()?;
+    let write = child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("Browser input unavailable"))
+        .and_then(|mut pipe| pipe.write_all(&bytes));
+    if let Err(error) = write {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
+    Ok(child)
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Options {
+    pub paused: bool,
+    pub landing: usize,
+    pub advanced: BTreeSet<String>,
+    pub muted: String,
+    pub speed: u32,
     short: bool,
     feed: bool,
     gray: bool,
@@ -35,6 +60,11 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            paused: false,
+            landing: 0,
+            advanced: BTreeSet::new(),
+            muted: String::new(),
+            speed: 100,
             short: true,
             feed: true,
             gray: false,
@@ -50,33 +80,62 @@ impl Default for Options {
     }
 }
 
-fn filters<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Options; 4], D::Error> {
+// Site order is part of the saved format. Extend old data only at the tail.
+fn expand_sites<T: Default, E: serde::de::Error>(mut entries: Vec<T>) -> Result<[T; 8], E> {
+    if entries.len() == 4 {
+        entries.resize_with(8, T::default);
+    }
+    entries
+        .try_into()
+        .map_err(|_| E::custom("Expected four or eight sites"))
+}
+
+fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; 8], D::Error> {
+    expand_sites(Vec::<u32>::deserialize(d)?)
+}
+
+fn filters<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Options; 8], D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Entry {
         Legacy([bool; 3]),
         Current(Options),
     }
-    Ok(<[Entry; 4]>::deserialize(d)?.map(|entry| match entry {
-        Entry::Legacy([short, feed, gray]) => Options {
-            short,
-            feed,
-            gray,
-            ..Options::default()
-        },
-        Entry::Current(o) => o,
-    }))
+    expand_sites(
+        Vec::<Entry>::deserialize(d)?
+            .into_iter()
+            .map(|entry| match entry {
+                Entry::Legacy([short, feed, gray]) => Options {
+                    short,
+                    feed,
+                    gray,
+                    ..Options::default()
+                },
+                Entry::Current(o) => o,
+            })
+            .collect(),
+    )
 }
 
-fn editors() -> [rune::TextEdit; 4] {
+fn editors() -> [rune::TextEdit; 8] {
     std::array::from_fn(|_| rune::TextEdit::new(""))
 }
 
-const SITES: [&str; 4] = ["Instagram", "YouTube", "Reddit", "Facebook"];
+const SITES: [&str; 8] = [
+    "Instagram",
+    "YouTube",
+    "Reddit",
+    "Facebook",
+    "Pinterest",
+    "Threads",
+    "TikTok",
+    "Tumblr",
+];
 
 #[derive(Default, Deserialize, Serialize)]
 struct Day {
-    seconds: [u32; 4],
+    #[serde(deserialize_with = "seconds")]
+    seconds: [u32; 8],
     visits: u32,
 }
 
@@ -84,9 +143,11 @@ struct Day {
 struct State {
     goal: u32,
     #[serde(deserialize_with = "filters")]
-    filters: [Options; 4],
+    filters: [Options; 8],
     #[serde(skip, default = "editors")]
-    editors: [rune::TextEdit; 4],
+    editors: [rune::TextEdit; 8],
+    #[serde(skip, default = "editors")]
+    muted_editors: [rune::TextEdit; 8],
     #[serde(skip)]
     previous_page: usize,
     minutes: u32,
@@ -96,7 +157,7 @@ struct State {
     #[serde(skip)]
     selected: usize,
     #[serde(skip)]
-    today: [u32; 4],
+    today: [u32; 8],
     #[serde(skip)]
     week: [u32; 7],
     #[serde(skip)]
@@ -119,12 +180,13 @@ impl Default for State {
             goal: 30,
             filters: Default::default(),
             editors: editors(),
+            muted_editors: editors(),
             previous_page: 0,
             minutes: 0,
             days: BTreeMap::new(),
             page: 0,
             selected: 0,
-            today: [0; 4],
+            today: [0; 8],
             week: [0; 7],
             visits: 0,
             elapsed: 0,
@@ -171,6 +233,7 @@ impl State {
             Err(e) => return Err(e),
         };
         s.editors = std::array::from_fn(|i| rune::TextEdit::new(&s.filters[i].custom));
+        s.muted_editors = std::array::from_fn(|i| rune::TextEdit::new(&s.filters[i].muted));
         s.storage = Some((path, lock));
         s.refresh(Local::now().date_naive());
         Ok(s)
@@ -210,12 +273,13 @@ impl State {
         }
         #[cfg(not(target_os = "android"))]
         let result = std::env::current_exe().and_then(|exe| {
-            Command::new(exe)
-                .arg("--session")
-                .arg(self.selected.to_string())
-                .arg(serde_json::to_string(&self.filters[self.selected])?)
-                .arg(self.minutes.to_string())
-                .spawn()
+            spawn_with_options(
+                Command::new(exe)
+                    .arg("--session")
+                    .arg(self.selected.to_string())
+                    .arg(self.minutes.to_string()),
+                &self.filters[self.selected],
+            )
         });
         #[cfg(target_os = "android")]
         let result = (|| -> io::Result<PathBuf> {
@@ -345,12 +409,14 @@ impl Drop for State {
 #[cfg(not(target_os = "android"))]
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    if let [_, flag, site, options, minutes] = args.as_slice()
+    if let [_, flag, site, minutes] = args.as_slice()
         && flag == "--session"
     {
-        if let (Ok(i @ 0..=3), Ok(o), Ok(m @ 0..=180)) =
-            (site.parse(), serde_json::from_str(options), minutes.parse())
-        {
+        if let (Ok(i @ 0..=7), Ok(o), Ok(m @ 0..=180)) = (
+            site.parse(),
+            serde_json::from_reader(io::stdin().lock()),
+            minutes.parse(),
+        ) {
             browser::run(i, o, m);
         }
         std::process::exit(2);
@@ -373,7 +439,7 @@ fn spec() -> rune::AppSpec<State> {
             }
             match s.page {
                 1..=3 => s.page = 0,
-                5 => s.page = s.previous_page,
+                5..=7 => s.page = s.previous_page,
                 _ => return false,
             }
             true
@@ -387,6 +453,11 @@ fn spec() -> rune::AppSpec<State> {
             ("session", |s| s.page = 3),
             ("running", |s| s.page = 4),
             ("custom", |s| s.page = 5),
+            ("muted", |s| s.page = 6),
+            ("advanced", |s| {
+                s.page = 7;
+                s.selected = 3;
+            }),
         ],
         poll: Some(|s, _, tx| {
             tx.wake_after(Duration::from_millis(if s.session.is_some() {
@@ -404,6 +475,27 @@ fn spec() -> rune::AppSpec<State> {
 mod tests {
     use super::*;
 
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn piped_options_round_trip() {
+        let options = Options {
+            muted: "quiet\n@name".repeat(6000),
+            custom: "aside, .suggestion".into(),
+            ..Default::default()
+        };
+        if std::env::var_os("IMPULSE_TEST_RECEIVER").is_some() {
+            let received: Options = serde_json::from_reader(io::stdin().lock()).unwrap();
+            assert_eq!(received, options);
+            return;
+        }
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "tests::piped_options_round_trip"])
+            .env("IMPULSE_TEST_RECEIVER", "1");
+        let mut child = spawn_with_options(&mut command, &options).unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+
     #[test]
     fn old_filter_arrays_preserve_choices_and_load_new_defaults() {
         let saved = serde_json::json!({
@@ -419,6 +511,24 @@ mod tests {
     }
 
     #[test]
+    fn four_site_objects_preserve_daily_history_and_expand() {
+        let saved = serde_json::json!({
+            "goal":30,"minutes":5,
+            "days":{"2026-01-05":{"visits":7,"seconds":[43,9,0,12]}},
+            "filters":[{"custom":"aside","ads":false},{"short":false},{"nav":true},{"gray":true}]
+        });
+        let mut s: State = serde_json::from_value(saved).unwrap();
+        s.refresh("2026-01-05".parse().unwrap());
+        assert_eq!(s.today, [43, 9, 0, 12, 0, 0, 0, 0]);
+        assert_eq!(s.visits, 7);
+        assert!(!s.filters[0].ads);
+        assert_eq!(s.filters[0].custom, "aside");
+        assert!(s.filters[3].gray);
+        assert_eq!(s.filters[7], Options::default());
+        assert_eq!(s.filters[1].speed, 100);
+    }
+
+    #[test]
     fn rolling_calendar_and_settings_round_trip() {
         let mut s = State::default();
         let today = s.date;
@@ -426,7 +536,7 @@ mod tests {
             s.days.insert(
                 today - Days::new(offset),
                 Day {
-                    seconds: [offset as u32, 1, 0, 0],
+                    seconds: [offset as u32, 1, 0, 0, 0, 0, 0, 0],
                     visits: 2,
                 },
             );
@@ -437,6 +547,13 @@ mod tests {
         assert_eq!(s.visits, 2);
         s.goal = 45;
         s.filters[1].short = false;
+        s.filters[7].paused = true;
+        s.filters[7].advanced.insert("related".into());
+        s.filters[7].speed = 125;
+        s.filters[7].muted = "topics
+@username"
+            .into();
+        s.filters[7].landing = 1;
         s.page = 4;
         let mut restored: State = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         restored.refresh(today);
@@ -445,7 +562,7 @@ mod tests {
         assert_eq!(restored.goal, 45);
         assert_eq!(restored.page, 0);
         restored.refresh(today + Days::new(1));
-        assert_eq!(restored.today, [0; 4]);
+        assert_eq!(restored.today, [0; 8]);
         assert_eq!(restored.visits, 0);
         assert_eq!(restored.week, [6, 5, 4, 3, 2, 1, 0]);
     }

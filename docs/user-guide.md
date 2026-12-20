@@ -1,27 +1,67 @@
 # Impulse Social user guide
 
-Impulse Social is an open-source Android app with a Windows companion. Tap a network to open its messages or subscriptions immediately. Filtering runs on your device. There is no Impulse backend, account, subscription, trial, or remote configuration.
+Impulse Social is an open-source Android app with a Windows companion. Tap a network to open the page you chose for it. Filtering runs on your device. There is no Impulse backend, account, subscription, trial, or remote configuration.
 
 ## Screenshots
 
-<img src="android-home.png" width="290" alt="Android dashboard with four network shortcuts"> <img src="android-filters.png" width="290" alt="YouTube timer, video and ad controls on Android">
+<img src="android-home.png" width="290" alt="Android dashboard with network shortcuts"> <img src="android-filters.png" width="290" alt="YouTube timer, video and ad controls on Android">
 
 [Windows dashboard](home.png) · [Watch the demo](../.github/assets/impulse-demo.mp4)
 
 ## Open a site
 
-| Site | Starting point |
-| --- | --- |
-| Instagram | Direct inbox |
-| YouTube | Subscriptions |
-| Reddit | Messages |
-| Facebook | Messages |
+Tap the tune icon beside a network. Under **Open to**, choose the page you want to visit first. For example, pick **Marketplace** to open Facebook directly to listings. Your choice also sets the return destination when a filter blocks a page.
+
+| Site | Default | Other starting pages |
+| --- | --- | --- |
+| Instagram | Direct | Activity, Search |
+| YouTube | Subscriptions | Watch later, History |
+| Reddit | Messages | Saved, Chat |
+| Facebook | Messages | Marketplace, Events, Groups |
+| Pinterest | Search | Updates, Inbox |
+| Threads | Search | Activity, Saved |
+| TikTok | Inbox | Following, Search |
+| Tumblr | Inbox | Likes, Following |
+
+Pinterest, Threads, TikTok, and Tumblr are experimental. Signed-in access to every destination has not been verified. A site may redirect to sign-in or offer a different page in its mobile layout.
 
 The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/rune) and Google Sans. Browsing uses Android System WebView on Android and Wry with WebView2 on Windows.
 
 ## Choose what to hide
 
-Tap the tune icon beside a network. Each site has its own settings for home feeds, sponsored content, comments, engagement counts, discovery links, autoplay, grayscale, and compact media. Instagram and Facebook offer controls for Reels and stories. YouTube has switches for Shorts and related videos. On Reddit, hide video posts and suggested groups.
+Each site starts with the home feed, short videos or video posts, and ads filtered. Tap the tune icon to change a site's switches or choose a preset.
+
+| Preset | Effect |
+| --- | --- |
+| Focus | Adds filters for stories or related content, counts, autoplay, suggestions, and badges. Also stops loops and cleans links. |
+| Lighter | Keeps ad filtering and stops autoplay, while allowing the feed and videos. |
+| Reset | Restores the default switches. |
+
+All three presets resume filtering and restore normal playback speed. They preserve your starting page, muted entries, and custom rules. Turn on **Pause all filters** to open the site with those rules and filters disabled, including Android ad-domain blocking. Turn it off to resume. The session timer is separate.
+
+Under **Posts and reactions**, hide comments or engagement counts. Under **Appearance**, hide selected navigation links, shrink media, or switch to grayscale.
+
+### Advanced filters
+
+- **Discovery** hides suggestions, notification badges, live streams, and shopping promotions.
+- **Media** can start videos muted, stop native looping, or hide post images and videos. Set **Playback speed** separately, from 0.75× to 2×. Sites can override playback settings or restart videos using scripts.
+- **Actions** can ask for confirmation when you select a button labeled Like, Upvote, Follow, or Subscribe in English. Unrecognized buttons may still act immediately. **Clean tracking from links** removes common parameters such as `utm_source` and `fbclid` from clicked links.
+
+### Facebook
+
+<img src="facebook.png" width="270" alt="Facebook start pages and filters"> <img src="facebook-advanced.png" width="270" alt="Hide Reels rows and badges independently of the Reels tab">
+
+To browse Facebook's feed without Reels rows while still opening individual clips, turn off **Hide home feed** and **Block Reels**. Then enable **Advanced filters → Reels → Hide Reels in feed**. The Reels tab and its badge each have their own switch.
+
+Under **Tabs to hide**, choose Watch, Marketplace, Groups, Gaming, Friends, or Notifications. Hiding a tab leaves its starting page available under **Open to**. You can also hide Memories, People you may know, suggested groups and pages, polls, birthdays, and Marketplace ads. Separate controls hide the post composer, chat sidebar, share and reaction buttons, or comment box.
+
+### Muted words and accounts
+
+Open **Muted words and accounts** and enter one phrase or handle per line. A phrase such as `season finale` matches anywhere in the text of a post or comment, regardless of capitalization. A handle such as `@example` matches a username or a profile link, so it can also hide a post mentioning that account.
+
+The app skips recognized messaging pages when matching muted entries. Your account's mute and follow lists stay unchanged. Muted entries and custom rules are stored as plain text with your settings, so keep private messages, credentials, and sensitive information out of both lists.
+
+### Custom rules and ad filtering
 
 The app saves **Custom rules** automatically. Enter one CSS selector per line. For example, `article .suggested-post` hides elements with the class `suggested-post` inside an article. Enter only the selector. Invalid or unsupported rules are skipped. If content disappears unexpectedly, remove the rule and reopen the site.
 

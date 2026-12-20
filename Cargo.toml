@@ -5,12 +5,22 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "17f3599fc31c8a31ad2cde8cc20824ce45840d9a" }
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Android scrolls repaint the full scene. Retained painting and partial
+# damage can otherwise leave the last visible frame behind hit testing.
+[target.'cfg(target_os = "android")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "17f3599fc31c8a31ad2cde8cc20824ce45840d9a", default-features = false, features = [
+    "full-runtime", "a11y-tree", "accessibility", "animated", "autohint",
+    "text-full", "text-edit", "text-selection", "tt-hinting", "embedded-fonts",
+    "json", "icons", "svg", "svg-raster", "png", "layer-effects", "uber-shaders",
+    "wgsl-compiler", "desktop-shell", "devtools", "headless",
+] }
+
 [target.'cfg(not(target_os = "android"))'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "17f3599fc31c8a31ad2cde8cc20824ce45840d9a" }
 tao = "0.34"
 wry = "0.53"
 url = "2"
