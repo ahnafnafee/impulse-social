@@ -1850,11 +1850,13 @@ mod tests {
             press(&mut rt, "custom-goal");
             assert_eq!(rt.state.page, 12);
             rt.state.goal_editor = rune::TextEdit::new("87");
+            rt.invalidate();
             rt.frame(1. / 60.);
             press(&mut rt, "save-goal");
             assert_eq!((rt.state.page, rt.state.goal), (page, 87));
             press(&mut rt, "custom-goal");
             rt.state.goal_editor = rune::TextEdit::new("0");
+            rt.invalidate();
             rt.frame(1. / 60.);
             assert!(rt.find("save-goal").is_none());
             press(&mut rt, "back");
