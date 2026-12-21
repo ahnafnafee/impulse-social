@@ -24,6 +24,18 @@ Run `cargo test --bin impulse-social` for the built-in palette contrast checks a
 
 Keep changes focused. Use Conventional Commits, for example `fix(filters): preserve subscription links`. Include the OS version, WebView version, and checks you ran when reporting a problem or submitting a change. Keep signing credentials, generated binaries, local SDK paths, and IDE settings out of commits.
 
+## WebView scrolling check
+
+Use an Android debug build on a test emulator. Keep the same WebView version, display settings, animation scales and host load for both builds. Enable Adblock and cosmetic filtering in Reddit, set the start page to Home and use the same grayscale and website color settings for each run. From PowerShell, replace SERIAL with the test device ID and run the following command from the repository root.
+
+```powershell
+Get-Content tools/webview-bench.html -Raw | adb -s SERIAL shell 'run-as org.impulse.social sh -c "cat > files/fixture.html"'
+```
+
+Open Reddit. The debug browser serves the local feed instead of loading the site. After the cosmetic rules attach, the page scrolls for 180 animation frames and adds four posts every 15 frames. Tap the result to repeat. Compare median and 95th percentile frame intervals and post insertion times in milliseconds. This measures rendering on a synthetic feed. Check the live site separately for network, media and sign-in behavior.
+
+Close the site and run `adb -s SERIAL shell run-as org.impulse.social rm -f files/fixture.html` to restore ordinary browsing for all spaces.
+
 ## Android releases
 
 Every push to `main`, including a pull request merge, queues a [release build](.github/workflows/android.yml). Pull requests and manual runs only test and package an unsigned APK. The signing job runs in the upstream repository's `release` environment, restricted to the `main` branch. It receives only the unsigned artifact and checks the signing certificate before attesting and publishing the APK.

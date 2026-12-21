@@ -18,7 +18,6 @@
         <service android:name=".PlaybackService" android:exported="false"
             android:stopWithTask="true" android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".BrowserActivity"
-            android:hardwareAccelerated="false"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density"/>

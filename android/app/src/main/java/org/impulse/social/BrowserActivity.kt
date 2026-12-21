@@ -107,6 +107,29 @@ internal val sites = listOf(
         "facebook.com", "m.facebook.com", "accountscenter.facebook.com"),
 )
 
+// Scope the fast path to Reddit pages that actually paint dark. A light
+// account preference, old Reddit and login redirects can still need conversion.
+internal const val REDDIT_THEME = """
+    function usePageTheme() {
+        const root = document.documentElement;
+        const body = document.body;
+        if (!root || !body) return convert();
+        const page = getComputedStyle(body);
+        const html = getComputedStyle(root);
+        const rgb = value => /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(value);
+        const bg = rgb(page.backgroundColor) ||
+            (page.backgroundColor === 'rgba(0, 0, 0, 0)' && rgb(html.backgroundColor));
+        const fg = rgb(page.color);
+        const brightness = m => (+m[1]*3 + +m[2]*6 + +m[3]) / 10;
+        if (bg && fg && brightness(bg) < 85 && brightness(fg) > 155) return;
+        convert();
+    }
+    if (!matchMedia('(prefers-color-scheme: dark)').matches) convert();
+    else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', usePageTheme, {once:true});
+    } else usePageTheme();
+"""
+
 internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, custom: String) {
     val enabled = !paused
     val rules = if (enabled && ads) AdRules(custom) else null
@@ -117,6 +140,7 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
 class BrowserActivity : Activity() {
     private var browser: PlaybackView? = null
     @Volatile private var blocker: UBlock.Session? = null
+    private var preparing = false
     private var replaceFilters: ((UBlock.Session) -> Unit)? = null
     private var customFilters = ""
     private var cosmetic = true
@@ -134,7 +158,6 @@ class BrowserActivity : Activity() {
     private var dialog: Dialog? = null
     private var profile = 1
     private var isolated = false
-    private lateinit var profileButton: TextView
     private var start = 0L
     private var limit = 0L
     private var colors = JSONObject()
@@ -153,9 +176,9 @@ class BrowserActivity : Activity() {
                 finish()
                 return
             }
-            val secs = if (limit > 0) limit - time else time
-            clock.text = String.format(Locale.ROOT, "%d:%02d %s", secs / 60, secs % 60,
-                if (limit > 0) "left" else "elapsed")
+            if (limit == 0L) return
+            val secs = limit - time
+            clock.text = String.format(Locale.ROOT, "%d:%02d left", secs / 60, secs % 60)
             clock.postDelayed(this, 1000 - (SystemClock.elapsedRealtime() - start) % 1000)
         }
     }
@@ -169,11 +192,6 @@ class BrowserActivity : Activity() {
             return
         }
         site = sites[selected]
-        // Use the video compositor for YouTube. Keep other emulator windows
-        // on the software path because Ranchu can block in eglSwapBuffers.
-        if (Build.HARDWARE != "ranchu" || site.name == "YouTube") {
-            window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
-        }
         profiles = SiteProfiles(getSharedPreferences("profiles", MODE_PRIVATE), site)
         profile = profiles.selected
         colors = session.optJSONObject("palette") ?: JSONObject()
@@ -202,14 +220,27 @@ class BrowserActivity : Activity() {
                     if (!filtering) {
                         openSite(options, state)
                     } else {
-                        progress.isIndeterminate = true
-                        titleView.text = "Preparing filters"
+                        // Give a warm engine a chance to protect the first request.
+                        // On cold starts, keep the built-in filters active while
+                        // the sandbox compiles the lists. Never skip an explicit
+                        // user rule or a document-start video filter.
+                        preparing = true
+                        val startPage = Runnable {
+                            if (!isFinishing && !isDestroyed && browser == null) openSite(options, state)
+                        }
+                        if (customFilters.isBlank() && site.name != "YouTube") {
+                            content.postDelayed(startPage, 250L)
+                        }
                         UBlock.prepare(applicationContext, site, customFilters, cosmetic) { session ->
+                            content.removeCallbacks(startPage)
                             if (isFinishing || isDestroyed) return@prepare
-                            blocker = session
-                            progress.isIndeterminate = false
-                            titleView.text = site.name
-                            openSite(options, state)
+                            preparing = false
+                            if (browser == null) {
+                                blocker = session
+                                startPage.run()
+                            } else if (session != null) {
+                                replaceFilters?.invoke(session)
+                            }
                             if (session != null) refreshFilters(false)
                         }
                     }
@@ -236,10 +267,13 @@ class BrowserActivity : Activity() {
             else -> dark
         }
         val background = site.name == "YouTube" && options.optBoolean("background_play", true)
+        val nativeGray = filters.enabled && options.optBoolean("gray") &&
+            Build.VERSION.SDK_INT >= 31 && content.isHardwareAccelerated
         val facebook = site.name == "Facebook"
         val script = if (filters.enabled || darkPage || facebook || background) {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
+            if (nativeGray) options.put("nativeGray", true)
             if (!darkPage && filters.enabled && options.optBoolean("gray")) {
                 options.put("webContrast", bundle.webContrast)
             }
@@ -253,12 +287,14 @@ class BrowserActivity : Activity() {
                 // Bind the bundled UMD module locally. Never expose an Android bridge,
                 // change page fetch permissions or inject into third-party frames.
                 if (darkPage) {
-                    append("(() => {const exports = {}, module = {exports};\n")
+                    append("(() => {const convert = () => {const exports = {}, module = {exports};\n")
                     append(bundle.darkReader)
                     // Dark Reader installs its fixes inside shadow roots as well as the document.
                     append("\nexports.enable({brightness:100,contrast:100},")
                     append(JSONObject().put("css", ":root, :host { color-scheme: dark !important; }\n" + bundle.webContrast))
-                    append(");})();\n")
+                    append(");};\n")
+                    if (site.name == "Reddit") append(REDDIT_THEME) else append("convert();")
+                    append("})();\n")
                 }
                 append("})()")
             }
@@ -266,7 +302,17 @@ class BrowserActivity : Activity() {
         val fixtureFile = filesDir.resolve("fixture.html")
         val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
 
-        val web = PlaybackView(this)
+        // Let Reddit serve its own dark palette before resorting to dynamic
+        // conversion of each newly inserted post and shadow root.
+        val webContext = if (darkPage && site.name == "Reddit")
+            ContextThemeWrapper(this, android.R.style.Theme_Material_NoActionBar) else this
+        val web = PlaybackView(webContext)
+        if (nativeGray && Build.VERSION.SDK_INT >= 31) {
+            // Desaturate the composited viewport. A backdrop-filter over the page
+            // forces Chromium to sample every scrolled pixel behind the overlay.
+            val matrix = ColorMatrix().apply { setSaturation(0f) }
+            web.setRenderEffect(RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix)))
+        }
         browser = web
         isolated = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
         cookies = if (isolated) {
@@ -277,7 +323,6 @@ class BrowserActivity : Activity() {
             profile = 1
             CookieManager.getInstance()
         }
-        updateProfileButton()
         if (background) web.bindPlayback()
         val mobileAgent = web.settings.userAgentString
         var desktop = false
@@ -294,7 +339,6 @@ class BrowserActivity : Activity() {
             }
         }
         setDesktop(chat != null || site.name == "Messenger" || state?.getBoolean("desktop") == true)
-        profileButton.isEnabled = true
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -317,18 +361,20 @@ class BrowserActivity : Activity() {
         fun cosmeticCode(): String {
             val code = blocker?.cosmeticScript.orEmpty()
             if (code.isEmpty()) return ""
-            return "if (window === top && ${org.json.JSONArray(site.origins)}.includes(location.origin)) { $code }"
+            return "if (window === top && !window.__impulseCosmeticCleanup && ${org.json.JSONArray(site.origins)}.includes(location.origin)) { $code }"
         }
         fun registerCosmetics() = if (early && blocker?.cosmeticScript?.isNotEmpty() == true)
             WebViewCompat.addDocumentStartJavaScript(web, cosmeticCode(), site.origins) else null
         var registration = registerCosmetics()
+        var checkOnFinish = false
         replaceFilters = { next ->
             val previous = blocker
-            next.origin = previous?.origin ?: landing
+            next.origin = previous?.origin ?: web.url?.takeIf(site::accepts) ?: landing
             next.blocked.set(previous?.blocked?.get() ?: 0)
             blocker = next
             registration?.remove()
             registration = registerCosmetics()
+            checkOnFinish = early && (web.url == null || web.progress < 100)
             if (web.url?.let(site::accepts) == true) {
                 web.evaluateJavascript("window.__impulseCosmeticCleanup?.();\n" + cosmeticCode(), null)
             }
@@ -388,6 +434,10 @@ class BrowserActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 if (!site.accepts(url)) return
                 if (script.isNotEmpty() && !early) view.evaluateJavascript(script + "\n" + cosmeticCode(), null)
+                if (checkOnFinish) {
+                    checkOnFinish = false
+                    view.evaluateJavascript(cosmeticCode(), null)
+                }
                 BrowserRuntime.persist(cookies)
             }
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -411,18 +461,10 @@ class BrowserActivity : Activity() {
         if (fixture != null || history == null || web.restoreState(history) == null) web.loadUrl(landing)
     }
 
-    private fun updateProfileButton() {
-        val name = profiles.name(profile)
-        profileButton.text = if (!isolated || name == "Profile $profile") profile.toString()
-            else name.substring(0, name.offsetByCodePoints(0, 1)).uppercase(Locale.ROOT)
-        profileButton.contentDescription = "Switch ${site.name} profile, currently $name"
-        profileButton.tooltipText = name
-    }
-
     private fun panel(
         title: String, body: View, positive: String,
         cancel: String = "Cancel", back: () -> Unit = {},
-        remove: (() -> Unit)? = null, accept: () -> Boolean
+        remove: (() -> Unit)? = null, subtitle: String? = null, accept: () -> Boolean
     ) {
         dialog?.dismiss()
         val sheet = Dialog(this)
@@ -439,7 +481,14 @@ class BrowserActivity : Activity() {
         box.addView(label(22f).apply {
             text = title
             fontVariationSettings = "'wght' 650"
-            setPadding(dp(4), 0, dp(4), dp(18))
+            includeFontPadding = false
+            setPadding(dp(4), 0, dp(4), dp(if (subtitle == null) 18 else 4))
+        })
+        if (subtitle != null) box.addView(label(14f).apply {
+            text = subtitle
+            includeFontPadding = false
+            setTextColor(tone("secondary", 0x406056))
+            setPadding(dp(4), 0, dp(4), dp(14))
         })
         box.addView(body, LinearLayout.LayoutParams(-1, -2))
         val actions = LinearLayout(this).apply {
@@ -465,7 +514,7 @@ class BrowserActivity : Activity() {
         if (remove != null) {
             box.addView(button("Remove profile", false) { sheet.dismiss(); remove() })
         }
-        actions.addView(button(cancel, false) { sheet.dismiss(); back() })
+        if (cancel.isNotEmpty()) actions.addView(button(cancel, false) { sheet.dismiss(); back() })
         actions.addView(button(positive, true) { if (accept()) sheet.dismiss() })
         box.addView(actions)
         val scroll = ScrollView(this).apply { addView(box) }
@@ -476,6 +525,35 @@ class BrowserActivity : Activity() {
         val width = (resources.displayMetrics.widthPixels - dp(40)).coerceAtMost(dp(400))
         sheet.window?.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
         if (BuildConfig.DEBUG) UiAudit.observe(box, "profile")
+    }
+
+    private fun siteMenu() {
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val time = elapsed()
+        val duration = String.format(Locale.ROOT, "%d:%02d elapsed", time / 60, time % 60)
+        fun action(name: String, image: Int, perform: () -> Unit) {
+            body.addView(label(16f).apply {
+                text = name
+                minHeight = dp(56)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                val glyph = getDrawable(image)!!.mutate().apply { setTint(ink) }
+                setCompoundDrawablesRelativeWithIntrinsicBounds(glyph, null, null, null)
+                compoundDrawablePadding = dp(14)
+                background = RippleDrawable(android.content.res.ColorStateList.valueOf(0x33777777),
+                    GradientDrawable().apply {
+                        setColor(tone("soft", 0xe3efe7))
+                        cornerRadius = dp(16).toFloat()
+                    }, null)
+                isFocusable = true
+                setOnClickListener { dialog?.dismiss(); perform() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
+        action("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() }
+        action("Profiles · " + profiles.name(profile), R.drawable.lucide_user) { chooseProfile() }
+        if (!paused) action(if (filtering) "Adblock · On" else "Adblock · Off",
+            if (filtering) R.drawable.lucide_shield_check else R.drawable.lucide_shield_off) { filterStatus() }
+        panel(site.name, body, "Done", cancel = "", subtitle = duration) { true }
     }
 
     private fun chooseProfile() {
@@ -562,10 +640,7 @@ class BrowserActivity : Activity() {
                     input.error = "Choose a different name"
                 else -> {
                     profiles.save(id, name)
-                    if (adding) recreate() else {
-                        updateProfileButton()
-                        chooseProfile()
-                    }
+                    if (adding) recreate() else chooseProfile()
                     return@panel true
                 }
             }
@@ -630,27 +705,9 @@ class BrowserActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPaddingRelative(dp(4), 0, dp(4), 0)
                 addView(titleView)
-                addView(clock, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                if (limit > 0) addView(clock, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            profileButton = label(15f).apply {
-                text = profile.toString()
-                gravity = Gravity.CENTER
-                includeFontPadding = false
-                fontVariationSettings = "'wght' 650"
-                background = InsetDrawable(GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(tone("highlight", 0xc2f1d9))
-                }, dp(8))
-                isEnabled = false
-                isFocusable = true
-                setOnClickListener { chooseProfile() }
-            }
-            addView(profileButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-            if (!paused) addView(icon(
-                if (filtering) "Adblock on" else "Adblock off",
-                if (filtering) R.drawable.lucide_shield_check else R.drawable.lucide_shield_off
-            ) { filterStatus() })
-            addView(icon("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() })
+            addView(icon("Site menu", R.drawable.lucide_ellipsis) { siteMenu() })
             addView(icon("End session", R.drawable.lucide_x) { finish() })
         }
         notice = label(15f).apply {
@@ -674,16 +731,15 @@ class BrowserActivity : Activity() {
     }
 
     private fun icon(name: String, drawable: Int, action: () -> Unit): View {
-        val close = drawable == R.drawable.lucide_x
         return ImageButton(this).apply {
             setImageResource(drawable)
-            setColorFilter(if (close) tone("on_accent", 0xffffff) else ink)
+            setColorFilter(ink)
             contentDescription = name
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             val circle = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (close) accent else Color.TRANSPARENT)
+                setColor(Color.TRANSPARENT)
             }
             // Keep the full 48 dp touch target around a smaller visible circle.
             background = InsetDrawable(RippleDrawable(
@@ -722,7 +778,7 @@ class BrowserActivity : Activity() {
             if (filtering) addView(label(16f).apply {
                 setPadding(dp(4), 0, dp(4), dp(12))
                 text = when {
-                    session == null && browser == null -> "Preparing Adblock…"
+                    session == null && preparing -> "Built-in filters are active while lists load."
                     session == null -> "Built-in filters are active. The WebView sandbox is unavailable."
                     else -> "%,d requests blocked this session\n%,d network rules\nCosmetic filtering %s".format(
                         session.blocked.get(), session.count, if (session.cosmeticScript.isEmpty()) "off" else "on")

@@ -40,7 +40,7 @@ On Android, each space has a **Website colors** control. **Follow app** uses the
 
 ## Switch accounts on Android
 
-The subtitle under each site tells you which page opens first. Inside a site, tap the number or initial beside Reload and choose **Add profile**. Name it and tap **Save** to open a separate sign-in. Each site remembers its last profile.
+The subtitle under each site tells you which page opens first. Inside a site, tap **Site menu (⋯)** to see elapsed time, reload the page or change settings. An active countdown stays in the toolbar. Choose **Profiles → Add profile** for another account. Name it and tap **Save** to open a separate sign-in. Each site remembers its last profile.
 
 Tap the pencil beside any profile to rename it without signing out. If the site has multiple profiles, **Remove profile** lets you delete one after confirmation. This clears its local browser data without deleting the online account. Android may defer cleanup until you reopen a site after a full app restart. Removing the active profile switches to another one.
 
@@ -131,11 +131,13 @@ Ad filtering hides recognized ad elements and sponsored posts on both platforms.
 
 ### Adblock on Android
 
-Tap the shield and choose **Turn off** or **Turn on** to change Adblock for the current site. The page reloads, so finish any unsaved work first. This setting applies across profiles for that site. Grayscale, muted words, custom CSS and other independent controls stay as you set them.
+Open **Site menu (⋯) → Adblock** and choose **Turn off** or **Turn on** to change Adblock for the current site. The page reloads, so finish any unsaved work first. This setting applies across profiles for that site. Grayscale, muted words, custom CSS and other independent controls stay as you set them.
 
-You can also open **Settings → Filters by space**, choose a site, and switch **Adblock** on or off. Leave **Cosmetic filtering** on to hide page elements with list selectors. Turn it off to keep network filtering while troubleshooting a missing element. **Pause all filters** disables both and hides the shield until you resume filtering.
+You can also open **Settings → Filters by space**, choose a site, and switch **Adblock** on or off. Leave **Cosmetic filtering** on to hide page elements with list selectors. Turn it off to keep network filtering while troubleshooting a missing element. **Pause all filters** disables both and hides the Adblock menu item until you resume filtering.
 
-The shield shows how many requests Adblock has blocked this session. **Update lists** checks all seven lists and applies changes to the open page without reloading it. It cannot undo requests that have already finished. When you open a filtered space, Impulse checks for Quick fixes after six hours and other updates after 24 hours. The app downloads EasyList, EasyPrivacy, uBlock filters, Quick fixes, Badware risks, Privacy and Unbreak directly from [uAssetsCDN](https://github.com/uBlockOrigin/uAssetsCDN). If a download fails, the last saved or bundled copy stays available.
+When Impulse starts, built-in rules protect the page while the full lists load. List rules cannot block requests that finished before the lists were ready. YouTube and spaces with custom rules wait for filter preparation before opening.
+
+The Adblock panel shows how many requests the lists have blocked this session. **Update lists** checks all seven lists and applies changes to the open page without reloading it. It cannot undo requests that have already finished. When you open a filtered space, Impulse checks for Quick fixes after six hours and other updates after 24 hours. The app downloads EasyList, EasyPrivacy, uBlock filters, Quick fixes, Badware risks, Privacy and Unbreak directly from [uAssetsCDN](https://github.com/uBlockOrigin/uAssetsCDN). If a download fails, the last saved or bundled copy stays available.
 
 Add one rule per line under **Custom rules**. Each space keeps its own rules.
 

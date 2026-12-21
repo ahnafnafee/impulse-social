@@ -1,0 +1,80 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Impulse scroll benchmark</title>
+<style>
+    body { margin:0; font:16px system-ui; color:#181c1f; background:#fff }
+    article { padding:14px; border-bottom:1px solid #888 }
+    header,footer { display:flex; gap:12px; font-size:14px }
+    .name { font-weight:600 }
+    .media { height:128px; border-radius:12px; background:linear-gradient(120deg,#18736a,#8baed3) }
+    .label { padding:5px 10px; border:1px solid #aaa; border-radius:20px }
+    output { position:fixed; inset:auto 0 0; padding:8px; background:#222;color:white }
+</style>
+<body>
+<template>
+    <article>
+        <header><span class="name">Community</span><span>Today</span><span>Join</span></header>
+        <h3>Post title</h3>
+        <div class="media"></div>
+        <p>A local test post with text, media and actions.</p>
+        <footer><span class="label">Vote</span><span class="label">Comments</span><span class="label">Share</span></footer>
+    </article>
+</template>
+<main></main>
+<output>Preparing…</output>
+<script>
+const feed = document.querySelector('main');
+const template = document.querySelector('template');
+const output = document.querySelector('output');
+function append(count) {
+    const fragment = new DocumentFragment();
+    for (let i=0; i<count; i++) fragment.append(template.content.cloneNode(true));
+    feed.append(fragment);
+}
+const percentile = (a, p) => a.slice().sort((x,y)=>x-y)[Math.floor(p*a.length)];
+let running = false;
+async function run() {
+    if (running) return;
+    running = true;
+    scrollTo(0,0);
+    feed.replaceChildren();
+    append(55);
+    output.textContent = 'Scrolling…';
+    await new Promise(resolve=>setTimeout(resolve, 1200));
+    const gaps = [], insert = [];
+    let previous = await new Promise(requestAnimationFrame);
+    for (let i=0; i<180; i++) {
+        scrollBy(0, 38);
+        if (i % 15 === 0) {
+            const start = performance.now();
+            append(4);
+            void feed.offsetHeight;
+            insert.push(performance.now()-start);
+        }
+        const t = await new Promise(requestAnimationFrame);
+        gaps.push(t-previous);
+        previous=t;
+    }
+    const result = {
+        frames:gaps.length, elapsed:Math.round(gaps.reduce((a,b)=>a+b)),
+        p50:Math.round(percentile(gaps,.5)), p95:Math.round(percentile(gaps,.95)),
+        over50:gaps.filter(t=>t>50).length,
+        insertMedian:percentile(insert,.5).toFixed(1),
+        insertP95:percentile(insert,.95).toFixed(1)
+    };
+    window.samples.push(result);
+    output.textContent = JSON.stringify(result);
+    running = false;
+}
+window.samples = [];
+output.onclick=run;
+// Start after the bundled lists attach, even when a cold launch opens the
+// page early. Tap the result to repeat in the same renderer.
+window.addEventListener('load', async () => {
+    for (let i=0; i<600 && !window.__impulseCosmeticCleanup; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (window.__impulseCosmeticCleanup) run();
+    else output.textContent = 'No cosmetic filters detected. Tap to run unfiltered.';
+}, {once:true});
+</script>

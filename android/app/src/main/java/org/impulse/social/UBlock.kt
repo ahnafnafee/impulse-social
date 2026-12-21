@@ -100,15 +100,21 @@ internal object UBlock {
         val cosmeticScript: String
     ) {
         val blocked = AtomicInteger()
+        private val decisions = RequestDecisions()
         @Volatile var origin = ""
         fun match(request: WebResourceRequest): Int {
             val uri = request.url
             if (uri.scheme != "https" && uri.scheme != "http") return 0
             val type = resourceType(request.requestHeaders, uri.path.orEmpty())
-            val args = JSONArray(listOf(origin, uri.toString(), type))
+            val page = origin
+            val url = uri.toString()
             return try {
-                isolate.evaluateJavaScriptAsync("ubo.match(...$args)").get(120, TimeUnit.MILLISECONDS)
-                    .toInt().also { if (it == 1) blocked.incrementAndGet() }
+                val decision = decisions.resolve(page, url, type) {
+                    val args = JSONArray(listOf(page, url, type))
+                    isolate.evaluateJavaScriptAsync("ubo.match(...$args)").get(120, TimeUnit.MILLISECONDS).toInt()
+                }
+                if (decision == 1) blocked.incrementAndGet()
+                decision
             } catch (_: Exception) {
                 0 // Keep the built-in rules available if the renderer is busy.
             }
@@ -206,6 +212,25 @@ internal object UBlock {
                 callbacks.forEach { it(failures) }
             }
         }
+    }
+}
+
+// WebView can request the same avatar or media segment repeatedly as posts
+// enter the viewport. Cache only successful decisions for this filter session.
+internal class RequestDecisions(private val capacity: Int = 512) {
+    private data class Key(val page: String, val url: String, val type: String)
+    private val recent = object : LinkedHashMap<Key, Int>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Int>) = size > capacity
+    }
+
+    fun resolve(page: String, url: String, type: String, evaluate: () -> Int): Int {
+        if (page.length + url.length > 4096) return evaluate()
+        val key = Key(page, url, type)
+        synchronized(recent) { recent[key]?.let { return it } }
+        // Never serialize unrelated network workers behind a sandbox call.
+        val result = evaluate()
+        synchronized(recent) { recent[key] = result }
+        return result
     }
 }
 

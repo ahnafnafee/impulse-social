@@ -60,16 +60,18 @@ function installCosmetics({generic, rules, skip, specificOnly}) {
                 }
             }
             procedures.push(parsed);
-        } else if (!/[{}]/.test(rule)) {
-            // Isolate unsupported selectors so one rule cannot invalidate the rest.
-            selectors.push(rule);
+        } else if (!/[{}]/.test(rule) && !rule.startsWith("@")) {
+            // Blink indexes individual selectors by their rightmost class or ID.
+            // A giant :is(...) group puts every branch on the universal path.
+            if (/^[.#][a-zA-Z_][\w-]*$/.test(rule)) selectors.push(rule);
+            else styles.push(rule + "{display:none!important}");
         }
     }
     const selectors = [];
     if (!skip.includes(host)) hide.forEach(add);
     if (!specificOnly.includes(host)) generic.forEach(add);
     for (let i = 0; i < selectors.length; i += 96) {
-        styles.push(":is(" + selectors.slice(i, i+96).join(",") + "){display:none!important}");
+        styles.push(selectors.slice(i, i+96).join(",") + "{display:none!important}");
     }
     // Mark procedural matches instead of removing nodes. A hot update can
     // withdraw a filter without discarding the page's own styles or state.
@@ -80,22 +82,25 @@ function installCosmetics({generic, rules, skip, specificOnly}) {
         styles.push("[" + marker + i + "]{" + (kind === "style" ? arg : "display:none!important") + "}");
     });
     const sheet = document.createElement("style");
+    // The hiding rules have no colors. Keep them out of the theme converter.
+    sheet.className = "darkreader impulse-cosmetics";
     sheet.textContent = styles.join("\n");
     function mount() {
         if (document.head && !sheet.isConnected) document.head.append(sheet);
     }
     mount();
     document.addEventListener("DOMContentLoaded", mount, {once:true});
-    let observer, timer;
+    let observer, timer, idle;
+    const marked = procedures.map(() => new Set());
     const patched = JSON.parse;
     window.__impulseCosmeticCleanup = () => {
         observer?.disconnect();
         clearTimeout(timer);
+        if (idle !== undefined) window.cancelIdleCallback(idle);
         document.removeEventListener("DOMContentLoaded", mount);
         sheet.remove();
         if (JSON.parse === patched) JSON.parse = parse;
-        procedures.forEach((_, i) => document.querySelectorAll("[" + marker + i + "]")
-            .forEach(n => n.removeAttribute(marker + i)));
+        marked.forEach((nodes, i) => nodes.forEach(n => n.removeAttribute(marker + i)));
         delete window.__impulseCosmeticCleanup;
     };
     if (!procedures.length) return;
@@ -124,27 +129,50 @@ function installCosmetics({generic, rules, skip, specificOnly}) {
         }
         return nodes;
     }
-    let pending = false;
+    // Expensive procedural rules run between frames. Keep a single pass in
+    // flight and coalesce mutations that arrive while it yields.
+    let pending = false, dirty = false, cursor = 0;
+    function queueSlice() {
+        if (window.requestIdleCallback && window.cancelIdleCallback) {
+            idle = window.requestIdleCallback(slice, {timeout: 250});
+        } else {
+            timer = setTimeout(slice, 16);
+        }
+    }
+    function slice(deadline) {
+        idle = undefined;
+        if (!cursor) dirty = false;
+        const started = performance.now();
+        do {
+            const i = cursor++;
+            try {
+                const matches = new Set(select(document, procedures[i]));
+                for (const node of marked[i]) {
+                    if (!matches.has(node)) node.removeAttribute(marker + i);
+                }
+                for (const node of matches) {
+                    if (!node.style || node === document.body || node === document.documentElement) {
+                        matches.delete(node);
+                        continue;
+                    }
+                    if (!node.hasAttribute(marker + i)) node.setAttribute(marker + i, "");
+                }
+                marked[i] = matches;
+            } catch { /* Unsupported operations never hide a broader target. */ }
+        } while (cursor < procedures.length && performance.now() - started < 4 &&
+                 (!deadline || deadline.timeRemaining() > 2));
+        if (cursor < procedures.length) return queueSlice();
+        cursor = 0;
+        pending = false;
+        if (dirty) schedule();
+    }
     function schedule() {
-        if (pending) return;
+        if (pending) { dirty = true; return; }
         pending = true;
-        timer = setTimeout(() => {
-            pending = false;
-            for (const [i, rule] of procedures.entries()) {
-                try {
-                    const matches = new Set(select(document, rule));
-                    for (const node of document.querySelectorAll("[" + marker + i + "]")) {
-                        if (!matches.has(node)) node.removeAttribute(marker + i);
-                    }
-                    for (const node of matches) {
-                        if (!node.style || node === document.body || node === document.documentElement) continue;
-                        if (!node.hasAttribute(marker + i)) node.setAttribute(marker + i, "");
-                    }
-                } catch { /* Invalid or unsupported operations never hide a broader target. */ }
-            }
-        }, 250);
+        timer = setTimeout(queueSlice, 120);
     }
     observer = new MutationObserver(schedule);
-    observer.observe(document, {childList:true, subtree:true, characterData:true});
+    observer.observe(document, {childList:true, subtree:true,
+        characterData:procedures.some(rule => JSON.stringify(rule.tasks)?.includes('"has-text"'))});
     schedule();
 }

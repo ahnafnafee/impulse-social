@@ -229,6 +229,27 @@ test("the feed shield stops new playback without repeated document scans", () =>
     assert.equal(p.media.paused, false);
 });
 
+test("Reddit skips dynamic conversion only when the page is already dark and readable", () => {
+    const theme = androidScript("BrowserActivity", "REDDIT_THEME");
+    function conversions({dark=true, body="rgba(0, 0, 0, 0)", background="rgb(24, 26, 27)", color="rgb(240, 240, 240)"}) {
+        let ready, count = 0;
+        const document = {
+            readyState:"loading", body:{backgroundColor:body,color},
+            documentElement:{backgroundColor:background},
+            addEventListener(event, fn) { if (event === "DOMContentLoaded") ready=fn; }
+        };
+        runInNewContext(theme, {document,matchMedia:()=>({matches:dark}),getComputedStyle:e=>e,convert:()=>count++});
+        ready?.();
+        return count;
+    }
+    assert.equal(conversions({}),0);
+    assert.equal(conversions({body:"rgb(30, 30, 30)"}),0);
+    assert.equal(conversions({body:"rgb(255, 255, 255)"}),1);
+    assert.equal(conversions({color:"rgb(24, 28, 31)"}),1);
+    assert.equal(conversions({background:"rgba(0, 0, 0, 0)"}),1);
+    assert.equal(conversions({dark:false}),1);
+});
+
 test("Reddit grayscale keeps field contrast with Adblock off and leaves original colors alone", () => {
     const webContrast = readFileSync(require.resolve("../android/app/src/main/assets/web-contrast.css"), "utf8");
     const options = {site:"Reddit", home:"https://www.reddit.com/", ads:false, webContrast};
@@ -243,6 +264,9 @@ test("Reddit grayscale keeps field contrast with Adblock off and leaves original
     assert.match(style.textContent, /--color-input-secondary-hover: var\(--impulse-hover\) !important/);
     assert.match(style.textContent, /\.credit-bar-nameplate-container a,[^{]+\{\s*color: CanvasText !important/);
     assert.match(style.textContent, /\.rpl-metadata-group,[^{]+\{\s*color: CanvasText !important/);
+    const native = page({...options, gray:true, nativeGray:true}).style.textContent;
+    assert.doesNotMatch(native, /backdrop-filter:grayscale/);
+    assert.match(native, /\.credit-bar-nameplate-container/);
     assert.doesNotMatch(page({...options,gray:false}).style.textContent, /CanvasText|grayscale/);
 });
 

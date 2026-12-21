@@ -7,6 +7,23 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AdRulesTest {
+    @Test fun decisionsAreScopedBoundedAndRetryFailures() {
+        val cache = RequestDecisions(2)
+        var calls = 0
+        fun resolve(page: String, type: String, result: Int) =
+            cache.resolve(page, "https://cdn.example.org/asset", type) { calls++; result }
+        assertEquals(1, resolve("reddit", "image", 1))
+        assertEquals(1, resolve("reddit", "image", 0))
+        assertEquals(1, calls)
+        assertEquals(2, resolve("reddit", "script", 2))
+        assertEquals(0, resolve("facebook", "image", 0))
+        assertEquals(0, resolve("reddit", "image", 0))
+        assertEquals(4, calls)
+        assertTrue(runCatching { cache.resolve("reddit", "failed", "image") { error("timeout") } }.isFailure)
+        assertEquals(1, cache.resolve("reddit", "failed", "image") { 1 })
+        assertEquals(0, RequestDecisions().resolve("reddit", "failed", "image") { 0 })
+    }
+
     @Test fun customPagesAlwaysStayOnThePrimaryOrigin() {
         for (site in sites) {
             val url = site.startUrl(0, "/my-page?sort=new")
