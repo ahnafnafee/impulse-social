@@ -70,7 +70,7 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in be
 ## Features
 
 - [Choose filters per site](docs/user-guide.md#choose-what-to-hide) for feeds, short videos, sponsored posts, comments, and autoplay.
-- [Play YouTube in the background](docs/user-guide.md#youtube) on Android and filter player ads on your device.
+- [Watch YouTube in picture-in-picture](docs/user-guide.md#youtube) on Android, listen in the background and filter player ads on your device.
 - [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs and Reels rows, or [tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
 - [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.
 - [Use Adblock](docs/user-guide.md#adblock-on-android) in all nine Android spaces. Open **Site menu (⋯) → Adblock** to turn it on or off for the site, see blocked requests or refresh the seven lists.

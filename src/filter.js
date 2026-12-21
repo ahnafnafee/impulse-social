@@ -420,10 +420,22 @@ function installFocus(options) {
         if (enabled.has("hide_video") && media.tagName === "VIDEO" && !media.paused) media.pause();
     }
     if (autoplay || videoRules) {
+        // A tap on Android's remote controls produces no document gesture.
+        // Authorize only the next play of that particular media element.
+        const resumed = new WeakMap();
+        if (autoplay && site === "YouTube" && window.impulsePlayback) {
+            window.__impulseResume = media => {
+                if (media.paused) resumed.set(media, performance.now() + 1500);
+                return media.play().catch(() => resumed.delete(media));
+            };
+        }
         document.addEventListener("play", event => {
             const media = event.target;
             if (!(media instanceof HTMLMediaElement)) return;
             if (videoRules) configure(media);
+            const until = resumed.get(media);
+            resumed.delete(media);
+            if (until && performance.now() < until) return;
             if (!autoplay || performance.now() - gesture < 1500) return;
             media.autoplay = false;
             media.pause();

@@ -46,7 +46,73 @@ test("the Android playback service follows audible media without reporting dupli
     assert.deepEqual(reports, ["playing","paused"]);
 });
 
-function page(options, fetch, XMLHttpRequest) {
+test("YouTube PiP tracks video independently of sound and restores the player", () => {
+    const events = {}, reports = [], styles = new Set();
+    const location = {pathname:"/"};
+    const window = {impulsePlayback:{postMessage:state=>reports.push(state)}};
+    const parent = {setAttribute(_,v){this.mark=v}, removeAttribute(){delete this.mark}};
+    const video = {
+        ...parent, parentElement:parent, videoWidth:1920, videoHeight:1080,
+        muted:true, paused:false, ended:false, hasAttribute:()=>false, closest:()=>null,
+        pause(){this.paused=true;events.pause()},
+        play(){this.paused=false;events.playing();return Promise.resolve()},
+    };
+    const document = {
+        head:{append:s=>styles.add(s)}, createElement:()=>({remove(){styles.delete(this)}}),
+        querySelectorAll:q=>q==="video" ? [video] : [video,parent].filter(n=>n.mark),
+        addEventListener:(name, fn)=>events[name]=fn,
+    };
+    runInNewContext(androidScript("YouTubePip","PIP_EVENTS"),{location,window,document});
+    assert.deepEqual(reports,["video:off"]);
+    location.pathname="/watch";
+    events.playing();
+    events.playing();
+    assert.deepEqual(reports,["video:off","video:1920:1080"]);
+    window.__impulsePip("enter");
+    assert.equal(styles.size,1);
+    assert.equal(video.mark,"video");
+    assert.equal(parent.mark,"parent");
+    window.__impulsePip("pause");
+    assert.equal(reports.at(-1),"video:off");
+    assert.equal(video.mark,"video");
+    window.__impulsePip("play");
+    assert.equal(reports.at(-1),"video:1920:1080");
+    video.videoWidth = 720;
+    video.videoHeight = 1280;
+    events.resize();
+    assert.equal(reports.at(-1),"video:720:1280");
+    window.__impulsePip("exit");
+    assert.equal(styles.size,0);
+    assert.equal(video.mark,undefined);
+    assert.equal(parent.mark,undefined);
+    video.closest = () => ({});
+    events.playing();
+    assert.equal(reports.at(-1),"video:off");
+    video.closest = () => null;
+    location.pathname="/feed/subscriptions";
+    events["yt-navigate-finish"]();
+    assert.equal(reports.at(-1),"video:off");
+});
+
+test("Android resume bypasses Stop autoplay once for the selected YouTube player", () => {
+    const p = page({site:"YouTube",home:"https://m.youtube.com/watch",autoplay:true},null,null,true);
+    p.advance(2500);
+    const other = new p.media.constructor();
+    p.media.pause();
+    p.media.play = () => {
+        p.events.play({target:other});
+        p.media.paused = false;
+        p.events.play({target:p.media});
+        return Promise.resolve();
+    };
+    p.window.__impulseResume(p.media);
+    assert.equal(other.paused,true);
+    assert.equal(p.media.paused,false);
+    p.events.play({target:p.media});
+    assert.equal(p.media.paused,true);
+});
+
+function page(options, fetch, XMLHttpRequest, androidPlayback = false) {
     const elements = {};
     const events = {};
     const location = new URL(options.home);
@@ -65,6 +131,7 @@ function page(options, fetch, XMLHttpRequest) {
         disconnect() {}
     }
     const window = { fetch, XMLHttpRequest, addEventListener(name, fn) { events[name] = fn; } };
+    if (androidPlayback) window.impulsePlayback = {};
     window.top = window;
     const document = {
         head: { append(node) { node.isConnected = true; } },

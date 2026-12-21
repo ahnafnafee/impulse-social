@@ -7,11 +7,13 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewStartUpConfig
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.CompletableFuture
 
 /** Share immutable assets and engine startup, never a WebView or a user's options. */
 internal object BrowserRuntime {
     private val worker = Executors.newSingleThreadExecutor()
     private var started = false
+    private val ready = CompletableFuture<Unit>()
     @Volatile private var cached: Assets? = null
 
     class Assets(private val context: Context) {
@@ -30,7 +32,14 @@ internal object BrowserRuntime {
     // Called on the main thread once per process. Chromium schedules its own UI work.
     @WebViewCompat.ExperimentalAsyncStartUp
     private fun startEngine(context: Context) {
-        WebViewCompat.startUpWebView(context, WebViewStartUpConfig.Builder(worker).build()) {}
+        WebViewCompat.startUpWebView(context, WebViewStartUpConfig.Builder(worker).build()) {
+            ready.complete(Unit)
+        }
+    }
+
+    fun whenReady(context: Context, action: Runnable) {
+        warm(context.applicationContext)
+        ready.thenRunAsync(action, androidx.core.content.ContextCompat.getMainExecutor(context))
     }
 
     @Suppress("UnsafeOptInUsageError")

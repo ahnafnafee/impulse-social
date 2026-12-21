@@ -83,7 +83,9 @@ Shared controls vary by site.
 
 ### YouTube
 
-On Android, **Play in background** is on by default. Start a video with sound, then switch apps. Use Android's media controls to pause or resume. Closing the browser, switching profiles or reaching the session timer ends playback. Turn the switch off in YouTube's space settings to pause when you leave Impulse.
+On Android, start a YouTube video and go Home to keep watching in a floating window. You can also open **Site menu (⋯) → Picture-in-picture** while a video plays. Tap the window to pause, resume, expand or close it. Feed previews stay in the browser. If the window does not appear, check that Android allows picture-in-picture for Impulse Social.
+
+In **Settings → Filters by space → YouTube → Playback**, turn off **Picture-in-picture on Home** to use only the menu shortcut. **Play in background** controls audio when the browser is hidden. Both settings start on. For audio only, leave background playback on and turn automatic picture-in-picture off. Turn both off to pause when you leave. Closing the browser, switching profiles or reaching the session timer ends playback.
 
 **Adblock** filters player data when a video opens or you switch videos. It also hides sponsored cards and presses available skip buttons. If YouTube already queued an ad, Impulse hides, mutes and speeds it up while the player marks it as an ad. You may see a brief blank player. Ads embedded in the video itself can still play.
 

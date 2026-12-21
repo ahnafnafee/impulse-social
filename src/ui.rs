@@ -837,6 +837,7 @@ fn preset_options(f: &crate::Options, k: usize) -> crate::Options {
     let mut next = crate::Options::default();
     next.landing = f.landing;
     next.background_play = f.background_play;
+    next.auto_pip = f.auto_pip;
     next.start_path.clone_from(&f.start_path);
     next.website_colors = f.website_colors;
     next.muted = f.muted.clone();
@@ -1240,13 +1241,15 @@ fn filters(s: &State) -> El {
             )
     };
     let panel = if cfg!(target_os = "android") && site == 1 {
-        panel.child(heading("Playback")).child(switch!(
-            background_play,
-            "Play in background",
-            10,
-            0,
-            1
-        ))
+        panel
+            .child(heading("Playback"))
+            .child(
+                col()
+                    .w_full()
+                    .gap(4.)
+                    .child(switch!(auto_pip, "Picture-in-picture on Home", 12, 0, 2))
+                    .child(switch!(background_play, "Play in background", 10, 1, 2)),
+            )
     } else {
         panel
     };
@@ -1889,6 +1892,20 @@ mod tests {
         assert_eq!(rt.state.page, 0);
         assert_eq!(destination(&rt.state, 0), "Search");
         assert!(rt.state.session.is_none());
+    }
+
+    #[test]
+    fn youtube_pip_is_independent_of_audio_and_presets() {
+        let mut options: crate::Options =
+            serde_json::from_str(r#"{"background_play":false}"#).unwrap();
+        assert!(options.auto_pip);
+        assert!(!options.background_play);
+        options.auto_pip = false;
+        options.background_play = true;
+        let saved = serde_json::to_vec(&preset_options(&options, 0)).unwrap();
+        let restored: crate::Options = serde_json::from_slice(&saved).unwrap();
+        assert!(!restored.auto_pip);
+        assert!(restored.background_play);
     }
 
     #[test]

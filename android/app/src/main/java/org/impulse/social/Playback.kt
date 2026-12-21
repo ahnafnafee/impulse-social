@@ -42,12 +42,19 @@ internal class PlaybackView(context: Context) : WebView(context) {
         private set
     private val retire = Runnable { stopPlayback() }
 
-    fun bindPlayback() {
+    fun bindPlayback(background: Boolean, pip: YouTubePip?) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         WebViewCompat.addWebMessageListener(this, "impulsePlayback", videoOrigins) { _, message, origin, main, _ ->
             if (!main || origin.toString() !in videoOrigins || !isAttachedToWindow ||
                 message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
-            when (message.data) {
+            val state = message.data ?: return@addWebMessageListener
+            if (state.startsWith("video:")) {
+                if (state == "video:off") pip?.video(null)
+                else VideoSize.parse(state)?.let { pip?.video(it) }
+                return@addWebMessageListener
+            }
+            if (!background) return@addWebMessageListener
+            when (state) {
                 "playing" -> {
                     if (active || (!started && windowVisibility != VISIBLE)) return@addWebMessageListener
                     removeCallbacks(retire)
@@ -118,7 +125,11 @@ class PlaybackService : Service() {
             if (window.impulsePlayback) {
                 const media = Array.from(document.querySelectorAll("video,audio"));
                 if ("$action" === "pause") media.forEach(m => m.pause());
-                else (document.querySelector("video.html5-main-video") || media[0])?.play();
+                else {
+                    const player = document.querySelector("video.html5-main-video") || media[0];
+                    if (player && window.__impulseResume) window.__impulseResume(player);
+                    else player?.play().catch(() => {});
+                }
             }
         """.trimIndent(), null)
     }

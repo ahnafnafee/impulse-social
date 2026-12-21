@@ -139,6 +139,11 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
 @Suppress("DEPRECATION")
 class BrowserActivity : Activity() {
     private var browser: PlaybackView? = null
+    private var pip: YouTubePip? = null
+    private var stopped = false
+    private var returningFromPip = false
+    private var openWhenFocused: Runnable? = null
+    private lateinit var toolbar: View
     @Volatile private var blocker: UBlock.Session? = null
     private var preparing = false
     private var replaceFilters: ((UBlock.Session) -> Unit)? = null
@@ -211,43 +216,47 @@ class BrowserActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { previous() }
         }
-        // Give the native toolbar a frame before Chromium attaches the site profile.
-        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                content.viewTreeObserver.removeOnPreDrawListener(this)
-                content.post {
-                    if (isFinishing || isDestroyed) return@post
-                    if (!filtering) {
-                        openSite(options, state)
-                    } else {
-                        // Give a warm engine a chance to protect the first request.
-                        // On cold starts, keep the built-in filters active while
-                        // the sandbox compiles the lists. Never skip an explicit
-                        // user rule or a document-start video filter.
-                        preparing = true
-                        val startPage = Runnable {
-                            if (!isFinishing && !isDestroyed && browser == null) openSite(options, state)
-                        }
-                        if (customFilters.isBlank() && site.name != "YouTube") {
-                            content.postDelayed(startPage, 250L)
-                        }
-                        UBlock.prepare(applicationContext, site, customFilters, cosmetic) { session ->
-                            content.removeCallbacks(startPage)
-                            if (isFinishing || isDestroyed) return@prepare
-                            preparing = false
-                            if (browser == null) {
-                                blocker = session
-                                startPage.run()
-                            } else if (session != null) {
-                                replaceFilters?.invoke(session)
-                            }
-                            if (session != null) refreshFilters(false)
-                        }
-                    }
+        // Let Android deliver the first focus event before creating a WebView.
+        // A cold provider can otherwise hold the main thread through its timeout.
+        openWhenFocused = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            if (!filtering) {
+                openSite(options, state)
+            } else {
+                // Give a warm engine a chance to protect the first request.
+                // On cold starts, keep the built-in filters active while
+                // the sandbox compiles the lists. Never skip an explicit
+                // user rule or a document-start video filter.
+                preparing = true
+                val startPage = Runnable {
+                    if (!isFinishing && !isDestroyed && browser == null) openSite(options, state)
                 }
-                return true
+                if (customFilters.isBlank() && site.name != "YouTube") {
+                    content.postDelayed(startPage, 250L)
+                }
+                UBlock.prepare(applicationContext, site, customFilters, cosmetic) { session ->
+                    content.removeCallbacks(startPage)
+                    if (isFinishing || isDestroyed) return@prepare
+                    preparing = false
+                    if (browser == null) {
+                        blocker = session
+                        startPage.run()
+                    } else if (session != null) {
+                        replaceFilters?.invoke(session)
+                    }
+                    if (session != null) refreshFilters(false)
+                }
             }
-        })
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        returningFromPip = false
+        val open = openWhenFocused ?: return
+        openWhenFocused = null
+        BrowserRuntime.whenReady(this, open)
     }
 
     private fun openSite(options: JSONObject, state: Bundle?) {
@@ -267,10 +276,11 @@ class BrowserActivity : Activity() {
             else -> dark
         }
         val background = site.name == "YouTube" && options.optBoolean("background_play", true)
+        val supportsPip = site.name == "YouTube" && YouTubePip.supported(this)
         val nativeGray = filters.enabled && options.optBoolean("gray") &&
             Build.VERSION.SDK_INT >= 31 && content.isHardwareAccelerated
         val facebook = site.name == "Facebook"
-        val script = if (filters.enabled || darkPage || facebook || background) {
+        val script = if (filters.enabled || darkPage || facebook || background || supportsPip) {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
             if (nativeGray) options.put("nativeGray", true)
@@ -282,6 +292,7 @@ class BrowserActivity : Activity() {
                 append(org.json.JSONArray(site.origins))
                 append(".includes(location.origin)) return; window.__impulseInstalled = true;\n")
                 if (background) append(PLAYBACK_EVENTS)
+                if (supportsPip) append(PIP_EVENTS)
                 if (facebook) append(FACEBOOK_LINKS)
                 if (filters.enabled) append("(${bundle.source})($options);\n")
                 // Bind the bundled UMD module locally. Never expose an Android bridge,
@@ -323,7 +334,8 @@ class BrowserActivity : Activity() {
             profile = 1
             CookieManager.getInstance()
         }
-        if (background) web.bindPlayback()
+        if (supportsPip) pip = YouTubePip(this, web, options.optBoolean("auto_pip", true))
+        if (background || supportsPip) web.bindPlayback(background, pip)
         val mobileAgent = web.settings.userAgentString
         var desktop = false
         fun setDesktop(enabled: Boolean) {
@@ -352,7 +364,7 @@ class BrowserActivity : Activity() {
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progress.progress = newProgress
-                progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+                progress.visibility = if (newProgress >= 100 || isInPictureInPictureMode) View.GONE else View.VISIBLE
             }
         }
         web.setDownloadListener { _, _, _, _, _ -> toast("Downloads are off in this browser.") }
@@ -420,6 +432,7 @@ class BrowserActivity : Activity() {
                 return null
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                pip?.video(null)
                 if (background) web.stopPlayback()
                 notice.visibility = View.GONE
                 if (!site.accepts(url)) {
@@ -469,6 +482,13 @@ class BrowserActivity : Activity() {
         dialog?.dismiss()
         val sheet = Dialog(this)
         dialog = sheet
+        pip?.dialogOpen = true
+        sheet.setOnDismissListener {
+            if (dialog === sheet) {
+                dialog = null
+                pip?.dialogOpen = false
+            }
+        }
         sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -548,6 +568,11 @@ class BrowserActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { dialog?.dismiss(); perform() }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
+        pip?.takeIf { it.playing }?.let { player ->
+            action("Picture-in-picture", R.drawable.lucide_picture_in_picture) {
+                if (!player.enter()) toast("Allow picture-in-picture for Impulse in Android settings.")
+            }
         }
         action("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() }
         action("Profiles · " + profiles.name(profile), R.drawable.lucide_user) { chooseProfile() }
@@ -681,7 +706,8 @@ class BrowserActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { view, insets ->
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or
                     WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                if (isInPictureInPictureMode) view.setPadding(0, 0, 0, 0)
+                else view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 WindowInsets.CONSUMED
             }
         }
@@ -716,6 +742,7 @@ class BrowserActivity : Activity() {
             setBackgroundColor(Color.rgb(255, 229, 186))
             visibility = View.GONE
         }
+        toolbar = bar
         root.addView(bar)
         if (BuildConfig.DEBUG) UiAudit.observe(bar, "toolbar")
         root.addView(notice)
@@ -839,8 +866,45 @@ class BrowserActivity : Activity() {
         super.onSaveInstanceState(state)
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        pip?.leaving()
+    }
+
+    override fun onPictureInPictureModeChanged(pinned: Boolean, config: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(pinned, config)
+        val player = pip ?: return
+        returningFromPip = !pinned && !hasWindowFocus()
+        if (pinned) {
+            dialog?.dismiss()
+            progress.visibility = View.GONE
+            notice.visibility = View.GONE
+            browser?.onResume()
+        }
+        toolbar.visibility = if (pinned) View.GONE else View.VISIBLE
+        (toolbar.parent as View).requestApplyInsets()
+        player.modeChanged(pinned)
+        finishDismissedPlayer()
+    }
+
+    // Android can dismiss PiP by moving the activity to the back, leaving
+    // audio and the session timer running. Stop and mode exit can arrive in
+    // either order. Expansion resumes the activity instead.
+    private fun finishDismissedPlayer() {
+        if (returningFromPip && stopped && !isChangingConfigurations && !isFinishing) {
+            browser?.stopPlayback()
+            finish()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        stopped = false
+    }
+
     override fun onResume() {
         super.onResume()
+        returningFromPip = false
         if (::clock.isInitialized) {
             browser?.onResume()
             clock.removeCallbacks(ticker)
@@ -850,7 +914,9 @@ class BrowserActivity : Activity() {
 
     override fun onPause() {
         if (::clock.isInitialized) {
-            browser?.takeUnless { it.started }?.onPause()
+            // Home can pause the activity before Android reports PiP entry.
+            // Only suspend a playing WebView once it is actually hidden.
+            if (pip == null) browser?.takeUnless { it.started }?.onPause()
             if (::cookies.isInitialized) BrowserRuntime.persist(cookies)
             clock.removeCallbacks(ticker)
             if (limit > 0 && !isFinishing) {
@@ -858,6 +924,13 @@ class BrowserActivity : Activity() {
             }
         }
         super.onPause()
+    }
+
+    override fun onStop() {
+        stopped = true
+        finishDismissedPlayer()
+        if (pip != null) browser?.takeUnless { it.started }?.onPause()
+        super.onStop()
     }
 
     override fun finish() {
@@ -872,6 +945,8 @@ class BrowserActivity : Activity() {
     private fun disposeBrowser() {
         val web = browser ?: return
         browser = null
+        pip?.dispose()
+        pip = null
         replaceFilters = null
         web.stopPlayback()
         content.removeView(web)
