@@ -92,7 +92,9 @@ class MainActivity : RuneActivity() {
         val fallback = if (startedAt == 0L) 0L else (SystemClock.elapsedRealtime() - startedAt) / 1000
         val elapsed = data?.getLongExtra("elapsed", fallback) ?: fallback
         val tmp = File(filesDir, "session.done.tmp")
-        tmp.writeText(elapsed.coerceAtLeast(0L).toString())
+        val result = org.json.JSONObject().put("elapsed", elapsed.coerceAtLeast(0L))
+        if (data?.hasExtra("ads") == true) result.put("ads", data.getBooleanExtra("ads", false))
+        tmp.writeText(result.toString())
         Os.rename(tmp.path, File(filesDir, "session.done").path)
         startedAt = 0L
     }

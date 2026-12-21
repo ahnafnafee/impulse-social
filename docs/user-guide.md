@@ -85,7 +85,7 @@ Shared controls vary by site.
 
 On Android, **Play in background** is on by default. Start a video with sound, then switch apps. Use Android's media controls to pause or resume. Closing the browser, switching profiles or reaching the session timer ends playback. Turn the switch off in YouTube's space settings to pause when you leave Impulse.
 
-**Block ads** filters player data when a video opens or you switch videos. It also hides sponsored cards and presses available skip buttons. If YouTube already queued an ad, Impulse hides, mutes and speeds it up while the player marks it as an ad. You may see a brief blank player. Ads embedded in the video itself can still play.
+**Adblock** filters player data when a video opens or you switch videos. It also hides sponsored cards and presses available skip buttons. If YouTube already queued an ad, Impulse hides, mutes and speeds it up while the player marks it as an ad. You may see a brief blank player. Ads embedded in the video itself can still play.
 
 ### Threads
 
@@ -129,11 +129,13 @@ The app saves **Custom rules** automatically. Enter one CSS selector per line. F
 
 Ad filtering hides recognized ad elements and sponsored posts on both platforms. Android also checks requests made by the page.
 
-### uBlock Origin on Android
+### Adblock on Android
 
-Open **Settings → Filters by space**, choose any of the nine sites, and enable **Block ads with uBlock Origin**. Leave **Cosmetic filtering** on to hide page elements with list selectors. Turn it off to keep network filtering while troubleshooting a missing element. **Pause all filters** disables both for that space.
+Tap the shield and choose **Turn off** or **Turn on** to change Adblock for the current site. The page reloads, so finish any unsaved work first. This setting applies across profiles for that site. Grayscale, muted words, custom CSS and other independent controls stay as you set them.
 
-Tap the shield while browsing to see how many requests uBlock has blocked this session. **Update lists** checks all seven lists and applies changes to the open page without reloading it. It cannot undo requests that have already finished. When you open a filtered space, Impulse checks for Quick fixes after six hours and other updates after 24 hours. The app downloads EasyList, EasyPrivacy, uBlock filters, Quick fixes, Badware risks, Privacy and Unbreak directly from [uAssetsCDN](https://github.com/uBlockOrigin/uAssetsCDN). If a download fails, the last saved or bundled copy stays available.
+You can also open **Settings → Filters by space**, choose a site, and switch **Adblock** on or off. Leave **Cosmetic filtering** on to hide page elements with list selectors. Turn it off to keep network filtering while troubleshooting a missing element. **Pause all filters** disables both and hides the shield until you resume filtering.
+
+The shield shows how many requests Adblock has blocked this session. **Update lists** checks all seven lists and applies changes to the open page without reloading it. It cannot undo requests that have already finished. When you open a filtered space, Impulse checks for Quick fixes after six hours and other updates after 24 hours. The app downloads EasyList, EasyPrivacy, uBlock filters, Quick fixes, Badware risks, Privacy and Unbreak directly from [uAssetsCDN](https://github.com/uBlockOrigin/uAssetsCDN). If a download fails, the last saved or bundled copy stays available.
 
 Add one rule per line under **Custom rules**. Each space keeps its own rules.
 

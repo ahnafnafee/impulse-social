@@ -1013,11 +1013,6 @@ fn filters(s: &State) -> El {
         "Hide Radar",
         "Hide stories",
     ][site];
-    let ads = if cfg!(target_os = "android") {
-        "Block ads with uBlock Origin"
-    } else {
-        "Hide sponsored posts"
-    };
     macro_rules! switch {
         ($field:ident,$name:expr,$id:expr,$index:expr,$count:expr) => {{
             let on = f.$field;
@@ -1045,7 +1040,21 @@ fn filters(s: &State) -> El {
     let panel = col()
         .w_full()
         .gap(12.)
-        .child(switch!(paused, "Pause all filters", 10, 0, 1))
+        .child(switch!(paused, "Pause all filters", 10, 0, 1));
+    let panel = if cfg!(target_os = "android") {
+        let mut controls =
+            col()
+                .w_full()
+                .gap(4.)
+                .child(switch!(ads, "Adblock", 3, 0, if f.ads { 2 } else { 1 }));
+        if f.ads {
+            controls = controls.child(switch!(cosmetic, "Cosmetic filtering", 11, 1, 2));
+        }
+        panel.child(controls)
+    } else {
+        panel.child(switch!(ads, "Hide sponsored posts", 3, 0, 1))
+    };
+    let panel = panel
         .child(detail(7, "advanced", "Advanced filters", f.advanced.len()))
         .child(heading("Open to"))
         .child(landing(s))
@@ -1101,12 +1110,11 @@ fn filters(s: &State) -> El {
             col()
                 .w_full()
                 .gap(4.)
-                .child(switch!(stories, stories, 6, 0, 6))
-                .child(switch!(ads, ads, 3, 1, 6))
-                .child(switch!(nav, "Hide discovery links", 8, 2, 6))
-                .child(switch!(autoplay, "Stop autoplay", 7, 3, 6))
-                .child(switch!(compact, "Shrink media", 9, 4, 6))
-                .child(switch!(gray, "Grayscale", 2, 5, 6)),
+                .child(switch!(stories, stories, 6, 0, 5))
+                .child(switch!(nav, "Hide discovery links", 8, 1, 5))
+                .child(switch!(autoplay, "Stop autoplay", 7, 2, 5))
+                .child(switch!(compact, "Shrink media", 9, 3, 5))
+                .child(switch!(gray, "Grayscale", 2, 4, 5)),
         )
     } else {
         let muted = f.muted.lines().filter(|x| !x.trim().is_empty()).count();
@@ -1127,9 +1135,8 @@ fn filters(s: &State) -> El {
                 col()
                     .w_full()
                     .gap(4.)
-                    .child(switch!(ads, ads, 3, 0, 3))
-                    .child(switch!(comments, "Hide comments", 4, 1, 3))
-                    .child(switch!(counts, "Hide engagement counts", 5, 2, 3)),
+                    .child(switch!(comments, "Hide comments", 4, 0, 2))
+                    .child(switch!(counts, "Hide engagement counts", 5, 1, 2)),
             )
             .child(heading("Appearance"))
             .child(
@@ -1140,13 +1147,6 @@ fn filters(s: &State) -> El {
                     .child(switch!(compact, "Shrink media", 9, 1, 3))
                     .child(switch!(gray, "Grayscale", 2, 2, 3)),
             )
-    };
-    let panel = if cfg!(target_os = "android") && f.ads {
-        panel.child(heading("uBlock Origin"))
-            .child(switch!(cosmetic, "Cosmetic filtering", 11, 0, 1))
-            .child(label("Hide page elements using filter lists. Tap the shield while browsing to check for updates.", 14., 450., sub()).w_full().wrap())
-    } else {
-        panel
     };
     let panel = if cfg!(target_os = "android") && site == 1 {
         panel.child(heading("Playback")).child(switch!(
@@ -1190,7 +1190,7 @@ fn custom(s: &State, pad: f32, keyboard: bool) -> El {
     if !keyboard {
         page=page.child(label(format!("{} - Saved automatically",SITES[i]),16.,600.,pine()))
         .child(label(if muted {"Enter one word, phrase or @account per line to hide matching posts."} else if cfg!(target_os="android"){
-            "One CSS selector or uBlock rule per line. Try ||example.com^ to block a domain or ##.sponsor to hide a page element."
+            "One CSS selector or Adblock rule per line. Try ||example.com^ to block a domain or ##.sponsor to hide a page element."
         }else{"Enter one CSS selector per line to hide matching elements."},15.,450.,sub()).w_full().wrap());
     }
     if !s.error.is_empty() {

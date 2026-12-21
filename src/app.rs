@@ -18,6 +18,13 @@ use std::process::{Child, Command, Stdio};
 #[cfg(target_os = "android")]
 type Child = PathBuf;
 
+#[cfg(any(target_os = "android", test))]
+#[derive(Deserialize)]
+struct BrowserResult {
+    elapsed: u64,
+    ads: Option<bool>,
+}
+
 // Keep muted phrases and custom rules out of process listings. Closing stdin
 // after the write also signals the end of the JSON document to the browser.
 #[cfg(not(target_os = "android"))]
@@ -442,14 +449,24 @@ impl State {
             true
         }
     }
+    #[cfg(any(target_os = "android", test))]
+    fn apply_browser_result(&mut self, result: BrowserResult) -> u64 {
+        if let Some(enabled) = result.ads {
+            self.filters[self.selected].ads = enabled;
+        }
+        result.elapsed
+    }
     fn stop(&mut self) {
         if let Some((child, start)) = self.session.take() {
             #[cfg(target_os = "android")]
             {
-                let seconds = fs::read_to_string(&child)
+                let result = fs::read(&child)
                     .ok()
-                    .and_then(|v| v.trim().parse::<u64>().ok())
-                    .unwrap_or_else(|| start.elapsed().as_secs());
+                    .and_then(|v| serde_json::from_slice::<BrowserResult>(&v).ok());
+                let seconds = result.map_or_else(
+                    || start.elapsed().as_secs(),
+                    |v| self.apply_browser_result(v),
+                );
                 let _ = fs::remove_file(&child);
                 let _ = fs::remove_file(child.with_file_name("session.json"));
                 self.record(seconds.min(self.limit()) as u32);
@@ -562,6 +579,18 @@ fn spec() -> rune::AppSpec<State> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shield_changes_only_adblock_in_the_active_space() {
+        let mut state = State::default();
+        state.selected = 2;
+        state.filters[2].gray = true;
+        let result = serde_json::from_str(r#"{"ads":false,"elapsed":42}"#).unwrap();
+        assert_eq!(state.apply_browser_result(result), 42);
+        state.apply_browser_result(serde_json::from_str(r#"{"elapsed":0}"#).unwrap());
+        assert!(!state.filters[2].ads);
+        assert!(state.filters[2].cosmetic && state.filters[2].gray);
+        assert!(state.filters[3].ads);
+    }
 
     #[cfg(not(target_os = "android"))]
     #[test]

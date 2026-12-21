@@ -229,6 +229,21 @@ test("the feed shield stops new playback without repeated document scans", () =>
     assert.equal(p.media.paused, false);
 });
 
+test("Reddit grayscale keeps field contrast with Adblock off and leaves original colors alone", () => {
+    const fieldContrast = readFileSync(require.resolve("../android/app/src/main/assets/field-contrast.css"), "utf8");
+    const options = {site:"Reddit", home:"https://www.reddit.com/", ads:false, fieldContrast};
+    const {style} = page({...options, gray:true});
+    assert.match(style.textContent, /grayscale\(1\)/);
+    assert.match(style.textContent, /background-color: Canvas !important/);
+    assert.match(style.textContent, /-webkit-text-fill-color: CanvasText !important/);
+    assert.match(style.textContent, /caret-color: CanvasText !important/);
+    assert.match(style.textContent, /:-webkit-autofill/);
+    // Reddit's shadow DOM reads the host's variables rather than the input background.
+    assert.match(style.textContent, /--color-input-secondary: var\(--impulse-field\) !important/);
+    assert.match(style.textContent, /--color-input-secondary-hover: var\(--impulse-hover\) !important/);
+    assert.doesNotMatch(page({...options,gray:false}).style.textContent, /CanvasText|grayscale/);
+});
+
 for (const [site, home, clip, feed] of [
     ["Instagram", "https://www.instagram.com/direct/inbox/", "/reel/123", "/explore/"],
     ["YouTube", "https://www.youtube.com/feed/subscriptions", "/shorts/123", "/feed/trending"],

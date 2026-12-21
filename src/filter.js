@@ -188,6 +188,7 @@ function installFocus(options) {
         options.ads && site === "YouTube" ? "video[data-impulse-ad]{opacity:0!important}" : "",
         compact ? selectors.media + "{max-height:160px!important;object-fit:contain!important}" : "",
         gray ? "html::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:2147483647;backdrop-filter:grayscale(1)}" : "",
+        gray ? options.fieldContrast || "" : "",
     ].join("\n");
 
     const youtubeAds = options.ads && site === "YouTube" && /^(www\.|m\.)?youtube\.com$/.test(location.hostname);

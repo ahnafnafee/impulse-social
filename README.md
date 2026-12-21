@@ -73,7 +73,7 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in be
 - [Play YouTube in the background](docs/user-guide.md#youtube) on Android and filter player ads on your device.
 - [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs and Reels rows, or [tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
 - [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.
-- [Filter requests and hide ads with uBlock Origin](docs/user-guide.md#ublock-origin-on-android) in all nine Android spaces. Tap the shield to see blocked requests or refresh the seven lists.
+- [Use Adblock](docs/user-guide.md#adblock-on-android) in all nine Android spaces. Tap the shield to turn it on or off for the site, see blocked requests or refresh the seven lists.
 - [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts) or write custom CSS selectors.
 - [Set an optional timer](docs/user-guide.md#timer-and-daily-goal) and track seven days of activity against your daily goal.
 - [Choose your Home shortcuts and theme](docs/user-guide.md#customize-home-and-appearance), including Material You, GitHub dark, Slack aubergine and high-contrast options.

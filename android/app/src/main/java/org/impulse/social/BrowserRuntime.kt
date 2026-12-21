@@ -18,6 +18,7 @@ internal object BrowserRuntime {
         private fun read(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
         val source = read("filter.js")
         val darkReader by lazy { read("darkreader/darkreader.js") }
+        val fieldContrast by lazy { read("field-contrast.css") }
         private val controls = JSONObject(read("controls.json"))
         val font: Typeface = Typeface.createFromAsset(context.assets, "GoogleSans.ttf")
 

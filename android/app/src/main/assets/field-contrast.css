@@ -1,0 +1,40 @@
+/* Reddit paints the field inside its shadow root with inherited variables.
+   The background of the host itself is behind that opaque surface. */
+:is(faceplate-text-input,faceplate-password-input,rpl-text-input) {
+    --impulse-field: Canvas;
+    --impulse-hover: Canvas;
+    --color-input-default: var(--impulse-field) !important;
+    --color-input-secondary: var(--impulse-field) !important;
+    --color-input-bordered: var(--impulse-field) !important;
+    --color-input-hover: var(--impulse-hover) !important;
+    --color-input-secondary-hover: var(--impulse-hover) !important;
+    --color-input-bordered-hover: var(--impulse-hover) !important;
+    --color-input-pressed: var(--impulse-hover) !important;
+    --color-input-secondary-text: CanvasText !important;
+    --color-input-bordered-text: CanvasText !important;
+    --color-input-text: CanvasText !important;
+    color: CanvasText !important;
+    -webkit-text-fill-color: CanvasText !important;
+    caret-color: CanvasText !important;
+}
+@supports (color: color-mix(in srgb, black, white)) {
+    :is(faceplate-text-input,faceplate-password-input,rpl-text-input) {
+        --impulse-field: color-mix(in srgb, CanvasText 12%, Canvas);
+        --impulse-hover: color-mix(in srgb, CanvasText 18%, Canvas);
+    }
+}
+:is(input:not([type]),input:is([type=text],[type=password],[type=email],[type=search],[type=tel],[type=url],[type=number]),textarea) {
+    background-color: Canvas !important;
+    color: CanvasText !important;
+    -webkit-text-fill-color: CanvasText !important;
+    caret-color: CanvasText !important;
+}
+:is(input,textarea)::placeholder {
+    color: CanvasText !important;
+    -webkit-text-fill-color: CanvasText !important;
+    opacity: .76 !important;
+}
+:is(input,textarea):-webkit-autofill {
+    box-shadow: inset 0 0 0 1000px Canvas !important;
+    -webkit-text-fill-color: CanvasText !important;
+}

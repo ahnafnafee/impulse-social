@@ -121,6 +121,8 @@ class BrowserActivity : Activity() {
     private var customFilters = ""
     private var cosmetic = true
     private var filtering = false
+    private var paused = false
+    private var adblockOverride: Boolean? = null
     private lateinit var content: FrameLayout
     private lateinit var progress: ProgressBar
     private lateinit var cookies: CookieManager
@@ -178,7 +180,12 @@ class BrowserActivity : Activity() {
         start = state?.getLong("start") ?: SystemClock.elapsedRealtime()
         limit = session.optLong("minutes", 0).coerceIn(0L, 180L) * 60
         val options = session.optJSONObject("options") ?: JSONObject()
-        filtering = !options.optBoolean("paused") && options.optBoolean("ads")
+        paused = options.optBoolean("paused")
+        if (state?.containsKey("ads") == true) {
+            adblockOverride = state.getBoolean("ads")
+            options.put("ads", adblockOverride)
+        }
+        filtering = !paused && options.optBoolean("ads")
         customFilters = options.optString("custom")
         cosmetic = options.optBoolean("cosmetic", true)
         buildLayout()
@@ -233,6 +240,9 @@ class BrowserActivity : Activity() {
         val script = if (filters.enabled || darkPage || facebook || background) {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
+            if (!darkPage && filters.enabled && options.optBoolean("gray")) {
+                options.put("fieldContrast", bundle.fieldContrast)
+            }
             buildString {
                 append("(() => { if (window !== window.top || window.__impulseInstalled || !")
                 append(org.json.JSONArray(site.origins))
@@ -245,7 +255,10 @@ class BrowserActivity : Activity() {
                 if (darkPage) {
                     append("(() => {const exports = {}, module = {exports};\n")
                     append(bundle.darkReader)
-                    append("\nexports.enable({brightness:100,contrast:100});})();\n")
+                    // Dark Reader installs its fixes inside shadow roots as well as the document.
+                    append("\nexports.enable({brightness:100,contrast:100},")
+                    append(JSONObject().put("css", ":root, :host { color-scheme: dark !important; }\n" + bundle.fieldContrast))
+                    append(");})();\n")
                 }
                 append("})()")
             }
@@ -633,7 +646,10 @@ class BrowserActivity : Activity() {
                 setOnClickListener { chooseProfile() }
             }
             addView(profileButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-            if (filtering) addView(icon("uBlock Origin filters", R.drawable.lucide_shield_check) { filterStatus() })
+            if (!paused) addView(icon(
+                if (filtering) "Adblock on" else "Adblock off",
+                if (filtering) R.drawable.lucide_shield_check else R.drawable.lucide_shield_off
+            ) { filterStatus() })
             addView(icon("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() })
             addView(icon("End session", R.drawable.lucide_x) { finish() })
         }
@@ -696,21 +712,49 @@ class BrowserActivity : Activity() {
 
     private fun filterStatus() {
         val session = blocker
-        val summary = label(16f).apply {
-            text = when {
-                session == null && browser == null -> "Preparing uBlock Origin filters…"
-                session == null -> "The WebView sandbox is unavailable. Built-in filters are active."
-                else -> "%,d network rules\n%,d requests blocked this session\n\nCosmetic filtering %s\n\n%s".format(
-                    session.count, session.blocked.get(), if (session.cosmeticScript.isEmpty()) "off" else "on",
-                    if (UBlock.updating) "Checking for updates…" else "Seven lists, including EasyList, EasyPrivacy and uBlock Quick fixes.")
-            }
+        val summary = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(17f).apply {
+                text = site.name + if (filtering) " · On" else " · Off"
+                fontVariationSettings = "'wght' 650"
+                setPadding(dp(4), 0, dp(4), dp(10))
+            })
+            if (filtering) addView(label(16f).apply {
+                setPadding(dp(4), 0, dp(4), dp(12))
+                text = when {
+                    session == null && browser == null -> "Preparing Adblock…"
+                    session == null -> "Built-in filters are active. The WebView sandbox is unavailable."
+                    else -> "%,d requests blocked this session\n%,d network rules\nCosmetic filtering %s".format(
+                        session.blocked.get(), session.count, if (session.cosmeticScript.isEmpty()) "off" else "on")
+                }
+            })
+            if (session != null) addView(label(16f).apply {
+                text = if (UBlock.updating) "Updating lists…" else "Update lists"
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                isFocusable = true
+                background = GradientDrawable().apply {
+                    setColor(tone("soft", 0xe3efe7))
+                    cornerRadius = dp(20).toFloat()
+                }
+                setOnClickListener {
+                    dialog?.dismiss()
+                    if (UBlock.updating) toast("Already checking for updates.")
+                    else {
+                        toast("Checking seven filter lists…")
+                        refreshFilters(true)
+                    }
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(label(15f).apply {
+                setPadding(dp(4), dp(14), dp(4), 0)
+                text = "Changing Adblock reloads this page and saves your choice for ${site.name}."
+            })
         }
-        panel("uBlock Origin", summary, "Update lists", cancel = "Close") {
-            if (UBlock.updating) toast("Already checking for updates.")
-            else {
-                toast("Checking seven filter lists…")
-                refreshFilters(true)
-            }
+        panel("Adblock", summary, if (filtering) "Turn off" else "Turn on", cancel = "Close") {
+            // Rebuild the WebView so old document-start hooks and request rules go away together.
+            adblockOverride = !filtering
+            recreate()
             true
         }
     }
@@ -730,6 +774,7 @@ class BrowserActivity : Activity() {
     override fun onBackPressed() = previous()
 
     override fun onSaveInstanceState(state: Bundle) {
+        adblockOverride?.let { state.putBoolean("ads", it) }
         state.putLong("start", start)
         state.putInt("profile", profile)
         state.putBoolean("isolated", isolated)
@@ -760,7 +805,11 @@ class BrowserActivity : Activity() {
     }
 
     override fun finish() {
-        if (start > 0) setResult(RESULT_OK, Intent().putExtra("elapsed", elapsed()))
+        if (start > 0) {
+            val result = Intent().putExtra("elapsed", elapsed())
+            adblockOverride?.let { result.putExtra("ads", it) }
+            setResult(RESULT_OK, result)
+        }
         super.finish()
     }
 
