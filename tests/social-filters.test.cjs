@@ -122,20 +122,22 @@ const redditMedia =
     '<article id="litegif" data-post-lite data-post-type="gif"><video id="animated"></video></article>' +
     '<shreddit-post id="encoded"><shreddit-player id="encodedPlayer" src="https://preview.redd.it/other.gif?format=mp4"></shreddit-player></shreddit-post>' +
     '<shreddit-post id="film" post-type="video"><shreddit-player id="videoPlayer" is-gif="false"></shreddit-player></shreddit-post>' +
+    '<shreddit-post id="external" post-type="video"><shreddit-embed id="embedded" data-src="https://www.redgifs.com/ifr/sample">Clip</shreddit-embed></shreddit-post>' +
+    '<shreddit-post id="wrongHost" post-type="video" content-href="https://redgifs.com.example.org/watch/bad"><video></video></shreddit-post>' +
     '<article id="loop" data-post-lite><video id="loopPlayer" muted loop></video></article>';
 const animations = "animation player animated encodedPlayer";
 const posts = page("Reddit",{short:true},redditMedia);
-posts.show("gif untyped litegif encoded " + animations);
-posts.hide("film loop");
+posts.show("gif untyped litegif encoded external embedded " + animations);
+posts.hide("film loop wrongHost");
 posts.byId("player").removeAttribute("gif");
 posts.hide("untyped");
 posts.byId("player").setAttribute("gif", "");
 posts.show("untyped");
 const imagesOff = page("Reddit",{advanced:["hide_images"]},redditMedia);
-imagesOff.hide("photo " + animations);
+imagesOff.hide("photo embedded " + animations);
 imagesOff.show("film loop videoPlayer loopPlayer");
 const videosOff = page("Reddit",{advanced:["hide_video"]},redditMedia);
-videosOff.hide("videoPlayer loopPlayer");
+videosOff.hide("videoPlayer loopPlayer embedded");
 videosOff.show("photo " + animations);
 page("Reddit",{short:false},redditMedia).show("gif untyped litegif encoded film loop videoPlayer loopPlayer " + animations);
 const youtube =

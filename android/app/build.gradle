@@ -65,6 +65,13 @@ android {
 }
 
 dependencies {
+    def media3 = '1.9.4'
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-dash:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-datasource-okhttp:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'androidx.javascriptengine:javascriptengine:1.1.1'
     implementation 'com.google.android.play:app-update:2.1.0'

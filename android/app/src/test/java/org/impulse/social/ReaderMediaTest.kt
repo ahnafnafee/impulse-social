@@ -50,6 +50,19 @@ class ReaderMediaTest {
         assertNull(readerImageUrl("Reddit", "https://media.tenor.com.example.org/media/a.gif"))
     }
 
+    @Test fun acceptOnlyDirectImagePostersOnRedditThumbnailHosts() {
+        for (host in listOf("thumbs.redgifs.com", "thumbs2.redgifs.com", "thumbs44.redgifs.com")) {
+            val url = "https://$host/Preview-mobile.webp?size=640"
+            assertNotNull(readerImageUrl("Reddit", url))
+            assertNull(readerImageUrl("Threads", url))
+            assertNull(readerImageUrl("Reddit", url.replace(".webp", ".mp4")))
+            assertNull(readerImageUrl("Reddit", url.replace(host, "$host.example.org")))
+        }
+        assertNull(readerImageUrl("Reddit", "https://thumbs2.redgifs.com/api?file=post.jpg"))
+        assertNull(readerImageUrl("Reddit", "https://www.redgifs.com/watch/image.gif"))
+        assertNull(readerImageUrl("Reddit", "https://thumbs-malicious.redgifs.com/post.png"))
+    }
+
     @Test fun limitBytesEvenForChunkedResponses() {
         val bytes = ByteArray(32_777) { it.toByte() }
         assertArrayEquals(bytes, readerImageBytes(bytes.inputStream()))

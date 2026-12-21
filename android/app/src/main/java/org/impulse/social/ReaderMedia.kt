@@ -41,7 +41,8 @@ internal fun readerImageUrl(site: String, value: String?): URL? {
     fun domain(base: String) = host == base || host.endsWith(".$base")
     val trusted = when (site) {
         "Reddit" -> host == "i.redd.it" || host == "preview.redd.it" || host == "external-preview.redd.it" ||
-            host in gifHosts && uri.rawPath.substringAfterLast('.').lowercase() in setOf("gif", "webp")
+            host in gifHosts && uri.rawPath.substringAfterLast('.').lowercase() in setOf("gif", "webp") ||
+            redGifsPosters.matches(host) && uri.rawPath.substringAfterLast('.').lowercase() in posterTypes
         "YouTube" -> host in youtubeHosts
         "Instagram", "Threads" -> domain("cdninstagram.com") || domain("fbcdn.net")
         "Facebook" -> domain("fbcdn.net")
@@ -56,6 +57,8 @@ internal fun readerImageUrl(site: String, value: String?): URL? {
 private val youtubeHosts = setOf("i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.ytimg.com", "i4.ytimg.com")
 private val gifHosts = setOf("media.tenor.com", "media.giphy.com", "media0.giphy.com", "media1.giphy.com",
     "media2.giphy.com", "media3.giphy.com", "media4.giphy.com")
+private val redGifsPosters = Regex("thumbs[0-9]*[.]redgifs[.]com")
+private val posterTypes = setOf("jpg", "jpeg", "png", "webp", "gif")
 private const val MAX_BYTES = 4 * 1024 * 1024
 private const val MAX_ANIMATION_BYTES = 12 * 1024 * 1024
 
@@ -136,11 +139,20 @@ private fun decodeImage(resources: Resources, bytes: ByteArray): Drawable? {
 /** ListView temporarily detaches its scrap rows without a regular window detach. */
 internal class ReaderImageView(context: Context) : ImageView(context) {
     private var requested = false
+    var onExpand: (() -> Unit)? = null
+
+    fun play(enabled: Boolean) {
+        requested = enabled
+        updatePlayback()
+    }
 
     fun configurePlayback(autoplay: Boolean, interactive: Boolean) {
         val animation = drawable as? Animatable
         requested = autoplay && animation != null
-        if (interactive && animation != null) {
+        if (onExpand != null && drawable != null) {
+            tooltipText = "View full screen"
+            setOnClickListener { onExpand?.invoke() }
+        } else if (interactive && animation != null) {
             tooltipText = "Play or pause animation"
             setOnClickListener {
                 requested = !animation.isRunning
@@ -229,32 +241,45 @@ internal class ReaderMedia(private val site: Site, private val allowed: (String)
         }
     }
 
-    fun bind(
-        view: ImageView, url: String?, gray: Boolean, allowAnimation: Boolean = true,
-        interactive: Boolean = false, poster: String? = null
-    ) {
-        view.colorFilter = if (gray) grayscale else null
-        val old = bindings[view]
-        if (old != null && old.url == url && old.allowAnimation == allowAnimation &&
-            old.interactive == interactive && old.poster == poster) return
+    fun release(view: ImageView) {
         bindings.remove(view)?.let {
             it.cancel()
             it.task?.let(workers::remove)
         }
-        val target = readerImageUrl(site.name, url)
-        if (url == null || target == null) {
-            display(view, null)
+        (view as? ReaderImageView)?.onExpand = null
+        display(view, null)
+    }
+
+    fun bind(
+        view: ImageView, url: String?, gray: Boolean, allowAnimation: Boolean = true,
+        interactive: Boolean = false, poster: String? = null, onReady: ((Boolean) -> Unit)? = null,
+        onExpand: (() -> Unit)? = null
+    ) {
+        view.colorFilter = if (gray) grayscale else null
+        val old = bindings[view]
+        if (old != null && old.url == url && old.allowAnimation == allowAnimation &&
+            old.interactive == interactive && old.poster == poster && view is ReaderImageView &&
+            (view.onExpand == null) == (onExpand == null)) {
+            view.onExpand = onExpand
+            if (old.task == null) onReady?.invoke(view.drawable != null)
             return
         }
+        release(view)
+        val target = readerImageUrl(site.name, url)
+        if (url == null || target == null) {
+            onReady?.invoke(false)
+            return
+        }
+        (view as? ReaderImageView)?.onExpand = onExpand
         val binding = Binding(url, allowAnimation, interactive, poster)
         bindings[view] = binding
         val resources = view.resources
         val cached = cache.get(url)
         if (cached is Preview.Still) {
             display(view, BitmapDrawable(resources, cached.bitmap))
+            onReady?.invoke(true)
             return
         }
-        display(view, null)
         view.visibility = View.VISIBLE
         val row = WeakReference(view)
         val task = FutureTask<Unit> {
@@ -269,6 +294,7 @@ internal class ReaderMedia(private val site: Site, private val allowed: (String)
                 binding.task = null
                 if (result != null) cache.put(url, result.second)
                 display(current, result?.first, binding)
+                onReady?.invoke(result != null)
             }
             Unit
         }
@@ -278,12 +304,14 @@ internal class ReaderMedia(private val site: Site, private val allowed: (String)
         } catch (_: RejectedExecutionException) {
             bindings.remove(view)
             display(view, null)
+            onReady?.invoke(false)
         }
     }
 
     fun clear() {
         for ((view, binding) in bindings) {
             binding.cancel()
+            (view as? ReaderImageView)?.onExpand = null
             display(view, null)
         }
         bindings.clear()

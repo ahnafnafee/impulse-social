@@ -35,6 +35,14 @@ function installFocus(options) {
         '[content-href$=".gifv" i],[content-href*=".gif?" i],[src$=".gif" i],[src*=".gif?" i],[src$=".gifv" i])';
     const gifCard = redditCard + ':is(' + redditGif + ',:has(' + redditPlayer + redditGif + '))';
     const gifMedia = ':is(' + gifCard + ' ' + redditPlayer + ',' + redditPlayer + redditGif + ')';
+    // RedGIFs is a GIF for feed selection, but an embedded video for
+    // playback. Match provider routes, not references in post bodies.
+    const redGifRoutes = ['https://redgifs.com/', 'https://www.redgifs.com/', 'https://m.redgifs.com/', 'https://embed.redgifs.com/']
+        .flatMap(base => ['watch/', 'ifr/', 'embed/'].map(route => base + route));
+    const redGifAttr = attr => redGifRoutes.map(url => '[' + attr + '^="' + url + '" i]').join(',');
+    const redGifFrame = ':is(iframe,shreddit-embed,shreddit-embed-player):is(' + redGifAttr('src') + ',' + redGifAttr('data-src') + ')';
+    const redGifPost = redditCard + ':is(' + redGifAttr('content-href') + ',:has(' + redGifFrame + '))';
+    const redGifMedia = redGifPost + ' :is(' + redditPlayer + ',iframe,shreddit-embed,shreddit-embed-player)';
     const selectors = {
         Instagram: {
             destinations: ["messages", "activity", "search"],
@@ -73,9 +81,9 @@ function installFocus(options) {
         Reddit: {
             destinations: ["messages", "saved posts", "chat"],
             suggestions: 'shreddit-recommended-communities, related-communities, shreddit-post[recommendation-source]',
-            clips: redditCard + ':is([post-type="video"],[data-post-type="video"],.thing.video,:has(' + redditPlayer + ')):not(' + gifCard + '),a[href^="/shorts/"]',
-            images: ':is(article,[role="article"],' + redditCard + ') img,' + gifMedia,
-            videos: redditPlayer + ':not(' + gifMedia + ')',
+            clips: redditCard + ':is([post-type="video"],[data-post-type="video"],.thing.video,:has(' + redditPlayer + ')):not(' + gifCard + ',' + redGifPost + '),a[href^="/shorts/"]',
+            images: ':is(article,[role="article"],' + redditCard + ') img,' + gifMedia + ',' + redGifMedia,
+            videos: redditPlayer + ':not(' + gifMedia + '),' + redGifMedia,
             ads: 'shreddit-ad-post, shreddit-dynamic-ad-link, .promotedlink, [data-testid="ad-post"],[data-post-lite][data-promoted="true"]',
             comments: 'shreddit-comment-tree, shreddit-comments-page-ad, .commentarea, [data-testid="comments-page-comment-root"], [data-lite-comment-body]',
             counts: ':is(shreddit-post,shreddit-comment,[data-post-lite],[data-lite-comment-body]) :is([slot="score"],[data-score],faceplate-number), .midcol .score, [data-testid="post-score"]',

@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const { existsSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -16,7 +17,7 @@ const chrome = [
 ].find(path => path && existsSync(path));
 
 function browserTest(name, script) {
-    test(name, { skip: !chrome && !process.env.CI && "Set CHROME_BIN to run Chromium fixtures" }, () => {
+    test(name, { skip: !chrome && !process.env.CI && "Set CHROME_BIN to run Chromium fixtures" }, async () => {
         assert.ok(chrome, "Chromium is required for DOM tests in CI");
         const folder = mkdtempSync(join(tmpdir(), "impulse-test-"));
         try {
@@ -41,7 +42,13 @@ ${script.replace(/<\/script/gi, "<\\/script")}
             assert.ok(result, "Fixture did not finish. " + run.stderr.slice(-600));
             assert.equal(decodeURIComponent(result), "passed");
         } finally {
-            rmSync(folder, { recursive: true, maxRetries: 5, retryDelay: 200 });
+            // Chrome helpers can briefly retain a profile lock on Windows.
+            // Retry only removal of this test’s unique temporary directory.
+            if (process.platform === "win32") {
+                await rm(folder, { recursive: true, maxRetries: 12, retryDelay: 150 });
+            } else {
+                rmSync(folder, { recursive: true, maxRetries: 5, retryDelay: 200 });
+            }
         }
     });
 }

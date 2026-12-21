@@ -164,6 +164,7 @@ class BrowserActivity : Activity() {
     private var reader: FeedReader? = null
     private lateinit var readerOptions: JSONObject
     private lateinit var readerMedia: ReaderMedia
+    private lateinit var readerResourceAllowed: (String, String) -> Boolean
     private var readerEnabled = false
     private var readerOverride: Boolean? = null
     private var hideHome = false
@@ -355,11 +356,12 @@ class BrowserActivity : Activity() {
         fun fixturePage(url: String) = fixture != null && (url == landing || site.readerLink(landing, url))
         if (site.supportsReader) {
             readerOptions = filters.readerOptions(options)
-            readerMedia = ReaderMedia(site) { url ->
+            readerResourceAllowed = { url, kind ->
                 // Called on a loader worker. The active lists may have changed since navigation.
                 fixture == null && !filters.blocks(Uri.parse(url),
-                    blocker?.let { it.match(it.origin, url, "image") })
+                    blocker?.let { it.match(it.origin, url, kind) })
             }
+            readerMedia = ReaderMedia(site) { url -> readerResourceAllowed(url, "image") }
         }
 
         // Let Reddit serve its own dark palette before resorting to dynamic
@@ -534,7 +536,8 @@ class BrowserActivity : Activity() {
     }
 
     private fun createReader(web: WebView) =
-        FeedReader(web, content, site, colors, hideHome, hideShorts, readerOptions, readerMedia) { setReader(false) }
+        FeedReader(this, web, content, site, colors, hideHome, hideShorts, readerOptions, readerMedia,
+            readerResourceAllowed) { setReader(false) }
 
     private fun setReader(enabled: Boolean) {
         readerOverride = enabled
@@ -932,7 +935,7 @@ class BrowserActivity : Activity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     private fun previous() {
-        if (reader?.cancelSearch() == true) return
+        if (reader?.handleBack() == true) return
         val web = browser
         if (web != null && web.canGoBack()) web.goBack() else finish()
     }
@@ -1003,6 +1006,7 @@ class BrowserActivity : Activity() {
     }
 
     override fun onPause() {
+        reader?.pause()
         if (::clock.isInitialized) {
             // Home can pause the activity before Android reports PiP entry.
             // Only suspend a playing WebView once it is actually hidden.

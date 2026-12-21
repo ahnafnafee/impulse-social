@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FeedReaderTest {
+    @Test fun keepAnApprovedVideoInReaderWhenThereIsNoPagePlayer() {
+        assertEquals(ReaderPlayback.MEDIA, readerPlayback(true, true, false, false, false, 0, direct = true))
+        assertEquals(ReaderPlayback.MEDIA, readerPlayback(false, true, true, false, false, 3, direct = true))
+        assertEquals(ReaderPlayback.TEXT, readerPlayback(false, true, true, false, true, 0, direct = true))
+        assertEquals(ReaderPlayback.MEDIA, readerPlayback(true, true, false, true, false, 0, direct = true))
+    }
+
+    @Test fun galleriesKeepTrustedSlidesInOrderWithinTheLimit() {
+        val pictures = (1..25).map { "https://i.redd.it/$it.jpg" }
+        assertEquals(pictures.take(20), readerSlides("Reddit", pictures, false))
+        assertEquals(pictures.take(2), readerSlides("Reddit", listOf(
+            pictures[0], "https://i.redd.it.evil.example/1.jpg", pictures[1], pictures[0]
+        ), false))
+        assertTrue(readerSlides("Reddit", pictures, true).isEmpty())
+        assertTrue(readerSlides("YouTube", pictures, false).isEmpty())
+    }
+
     @Test fun encodeSearchTextAsOneQueryOnTheCurrentSite() {
         val reddit = sites.single { it.name == "Reddit" }
         val youtube = sites.single { it.name == "YouTube" }

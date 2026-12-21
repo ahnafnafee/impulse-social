@@ -47,9 +47,12 @@
         if (!node?.matches("video,shreddit-player,shreddit-video,shreddit-player-2,shreddit-player-loader,reddit-video") ||
             !node.getClientRects().length || getComputedStyle(node).visibility !== "visible" ||
             node.checkVisibility?.({checkOpacity:true, checkVisibilityCSS:true}) === false) return false;
+        let revealed = false;
         for (let n = node; n; n = parent(n)) {
-            if (n.matches('[hidden],[inert],[data-impulse-hidden],[data-impulse-muted],[data-impulse-ad],.ad-showing,.ad-interrupting,[nsfw]:not([nsfw="false"]),[spoiler]:not([spoiler="false"]),[data-blurred="true"],[class*="blur" i]') ||
+            if (n.matches('[hidden],[inert],[data-impulse-hidden],[data-impulse-muted],[data-impulse-ad],.ad-showing,.ad-interrupting,[data-blurred="true"],[class*="blur" i],[class*="spoiler" i]') ||
                 /blur\(/.test(getComputedStyle(n).filter)) return false;
+            if (n.matches('[data-revealed="true"],[data-blurred="false"],shreddit-blurred-container[revealed]:not([revealed="false"])')) revealed = true;
+            if (!revealed && n.matches('[nsfw]:not([nsfw="false"]),[spoiler]:not([spoiler="false"]),[over18="true"],[data-nsfw="true"],.over18,shreddit-blurred-container')) return false;
         }
         return true;
     }

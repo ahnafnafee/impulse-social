@@ -16,13 +16,21 @@ Reader is experimental. It builds a native feed from posts it recognizes on the 
 
 **Search YouTube or Reddit.** Tap the magnifying glass in Reader, enter a query and press **Search** on the keyboard or tap the magnifying glass beside the field. This searches the site using your current profile and filters. Open a result, then use Back to return to the results. Tap the magnifying glass again to edit your query. **×** clears the text. The back arrow closes the search field without submitting.
 
-Tap a card to open the original post. The **Post** view shows the available text, media and visible replies. Tap **Check for comments** or **Load more comments** to look for more. If comments are hidden, the button reads **Refresh post**. Use Back to return to the feed.
+Tap a card's text to open the discussion. The **Post** view shows the available text, media and visible replies. Tap **Check for comments** or **Load more comments** to look for more. If comments are hidden, the button reads **Refresh post**. Use Back to return to the feed.
 
-**Videos.** Tap a **Watch** card to open the post and use the player controls. Reader uses the video on the original page. If it cannot show the player alongside the post, it opens the website instead. You can also tap **Website** to use the full player, like a post, reply or sign in.
+**Photos and GIFs.** Tap a photo, GIF thumbnail or image count to open the gallery. Swipe sideways or use the arrows to browse up to 20 images. Pinch to zoom up to 5×, then drag to pan. Double-tap to zoom in or fit the image again. Tap once to hide or show the controls. Use **×** or Back to close the gallery.
 
-**GIFs.** On Android 9 and later, tap an animated GIF or WebP image in a post to pause or resume it. **Stop autoplay** is off by default. Turn it on in the site's settings to keep previews still until you tap the image in the post. Android 8 can show a still preview when available.
+On Android 9 and later, use the gallery's play and pause controls for animated GIFs and WebP images. **Stop autoplay** is off by default. Turn it on in the site's settings to keep previews still. Android 8 can show a still image when available.
+
+**Videos.** Tap a video preview or its play button. When a site provides a direct video or stream from a supported host, Reader opens the full-screen Android player. Drag the timeline to seek, choose **Fill** or **Fit**, or use **×** or Back to return. Some Reddit GIFs are looping videos and open in this player.
+
+YouTube and posts without a supported direct stream use the site's own player. Tap **Expand** to enlarge it. If Reader cannot show the player, it opens the original page. You can also tap **Website** to use the site's controls, like a post, reply or sign in.
 
 **Reddit.** With Reader on, you can open a Reddit post link directly in **Post** view. **Hide video posts** is on by default and applies to both listings and direct links. Recognized GIFs still appear. To include videos, tap **⋯ → Show video posts** in Reddit. The page reloads and Impulse remembers the change. You can also turn off **Hide video posts** in Reddit's settings on Home. Other sites have their own filters. For example, YouTube's **Block Shorts** leaves regular videos available.
+
+For Reddit posts that need the RedGIFs player, Reader loads the external embed from RedGIFs only after you tap play. This requires Android System WebView with support for multiple profiles. The embed uses a separate profile without your Reddit cookies. Ad blocking applies to both direct playback and embedded media, so blocked resources can prevent playback.
+
+Reader shows an unblurred image when Reddit provides one for a spoiler-only post. Separate sensitive-content warnings and **Hide images** still apply.
 
 **Facebook.** Reader uses links such as a post's timestamp to identify individual posts in the mobile feed. If a post has no recognizable link or its media has yet to load, switch to **Website** to see the original.
 

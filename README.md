@@ -70,7 +70,7 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in be
 ## Features
 
 - [Search a site's standard and advanced filters](docs/user-guide.md#choose-what-to-hide) together. Try “Shorts” on YouTube or “Reels” on Facebook.
-- [Try Reader on Android](docs/user-guide.md#reader-on-android) to search YouTube or Reddit and open posts with photos, videos and visible replies. Reader is experimental and uses your current site's sign-in.
+- [Try Reader on Android](docs/user-guide.md#reader-on-android) to search YouTube or Reddit, swipe through photo galleries and play videos from the feed. Reader is experimental and uses your current site's sign-in.
 - [Watch YouTube in picture-in-picture](docs/user-guide.md#youtube) on Android, listen in the background and filter player ads on your device.
 - [Customize Facebook](docs/user-guide.md#facebook) to block Reels or hide just the tab, badge or feed rows. [Tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
 - [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.
