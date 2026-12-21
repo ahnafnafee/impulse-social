@@ -43,6 +43,7 @@
         return node;
     }
     function eligible(node) {
+        if (node?.tagName === "VIDEO" && (!node.clientWidth || !node.clientHeight)) return false;
         if (!node?.matches("video,shreddit-player,shreddit-video,shreddit-player-2,shreddit-player-loader,reddit-video") ||
             !node.getClientRects().length || getComputedStyle(node).visibility !== "visible" ||
             node.checkVisibility?.({checkOpacity:true, checkVisibilityCSS:true}) === false) return false;

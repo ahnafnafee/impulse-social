@@ -20,7 +20,7 @@ function readCards(site, host, path, links, {hidden=false,blocked=false,chat=fal
         ...visible, matches:()=>false, querySelector:()=>null,
         closest:q=>blocked || chat && q.includes('role="log"') ? {} : null, getClientRects:()=>hidden ? [] : [{}],
         getAttribute:key=>key==="permalink" ? href : null,
-        querySelectorAll:q=>q==="a[href]" ? [{...visible,getAttribute:()=>href}] :
+        querySelectorAll:q=>q==="a[href]" ? [{...visible,getAttribute:()=>href}] : q.startsWith("[data-href]") ? [] :
             /header a|h2 a|strong a/.test(q) ? [{...visible,innerText:"The author"}] :
             /title|headline|desc|message|span|h1|h2/.test(q) ? [text] : [],
     }));
@@ -122,6 +122,20 @@ require("./chromium.cjs").browserTest("Reader extracts visible media and selecte
         post.items[0].meta === '12 min','Facebook replies ' + JSON.stringify(post));
     const noMedia = scan('Facebook',first.url,null,{detail:true,hideComments:true,hideImages:true});
     check(!noMedia.items[0].images.length && !noMedia.comments.length,'Hidden comments or media leaked');
+    const shared = '<div role="feed"><div><article><p>Shared an update</p><article>' +
+        '<a href="/posts/42">Now</a><p>Original story</p></article></article></div></div>';
+    check(!scan('Facebook',fb,shared).items.length,'Shared story became the outer permalink');
+    const timeline = '<main role="feed"><div data-mcomponent="MContainer" data-tracking-duration-id="154">' +
+        '<span role="link" data-href="https://www.facebook.com/garden/posts/32/?ref=foo"><time>5h</time></span>' +
+        '<div data-mcomponent="TextArea">Garden update</div></div>' +
+        '<article data-tracking-duration-id="321"><time data-href="//untrusted.invalid/posts/3">2h</time><p>External</p></article>' +
+        '<article data-tracking-duration-id="432"><p>Unknown post ID</p></article></main>';
+    for (const path of ["garden/", "groups/42/discussion/"]) {
+        const posts = scan('Facebook',fb+path,timeline)?.items;
+        check(posts?.length === 1 && posts[0].url === fb+'garden/posts/32/','Timeline link '+path);
+    }
+    for (const path of ["messages/","account/","settings/","checkpoint/"])
+        check(!scan('Facebook',fb+path,timeline),'Personal Facebook page '+path);
 
     const reddit = scan('Reddit','https://www.reddit.com/r/android/comments/abc/title/',
         '<article data-post-lite><h1 slot="title">A title</h1><a href="/r/android/" data-nameplate-type>Go to android</a><time>1h</time>' +
@@ -173,6 +187,11 @@ require("./chromium.cjs").browserTest("Reader extracts visible media and selecte
         '</a></ytm-shorts-lockup-view-model-v2>';
     check(scan('YouTube','https://m.youtube.com/',shorts).items.length === 1, 'Shorts enabled');
     check(!scan('YouTube','https://m.youtube.com/',null,{hideShorts:true}).items.length, 'Shorts disabled');
+    const nudge = '<ytm-feed-nudge-renderer class="no-trim modernized-nudge">' +
+        '<div class="feed-nudge-content-wrapper no-icon"><div class="feed-nudge-text-container">' +
+        '<h2 class="feed-nudge-title">Try searching to get started</h2></div></div></ytm-feed-nudge-renderer>';
+    check(scan('YouTube','https://m.youtube.com/',nudge).emptyResults,'Signed-out YouTube home');
+    check(!scan('YouTube','https://m.youtube.com/','<div hidden>'+nudge+'</div>').emptyResults,'Hidden YouTube nudge');
     const search = 'https://m.youtube.com/results?search_query=flowers';
     function result(id, attrs, extra = '') {
         return '<ytm-media-item><h3>Gardening</h3><a href="/watch?v='+id+'">Watch</a>' + extra +
@@ -188,9 +207,12 @@ require("./chromium.cjs").browserTest("Reader extracts visible media and selecte
     check(scan('YouTube',search,null,{hideImages:true}).items.every(item => !item.images.length), 'Thumbnails disabled');
     const yt = 'https://m.youtube.com/watch?v=watch';
     const video = scan('YouTube',yt,
-        '<ytm-watch style="display:block"><h1>Film</h1><video hidden></video><video id="main" poster="https://i.ytimg.com/vi/watch/1.jpg"></video>' +
+        '<ytm-watch style="display:block"><h1>Film</h1><video hidden></video><video id="main" width="320" height="180" poster="https://i.ytimg.com/vi/watch/1.jpg"></video>' +
         '<div id="related"><video></video></div></ytm-watch>', {detail:true});
     check(video.player && document.querySelector('video[data-impulse-reader-video]').id === 'main', 'Player');
+    document.querySelector('#main').style.height = '0px';
+    check(!scan('YouTube',yt,null,{detail:true}).player,'Zero-height player');
+    document.querySelector('#main').style.height = '';
     check(!scan('YouTube',yt,null,{detail:true,hideVideo:true}).player &&
         !document.querySelector('[data-impulse-reader-video]'),'Player disabled');
     for (const [site,host,tag,target,title,cdn] of [

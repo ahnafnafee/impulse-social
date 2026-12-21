@@ -352,6 +352,7 @@ class BrowserActivity : Activity() {
         } else ""
         val fixtureFile = filesDir.resolve("fixture.html")
         val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
+        fun fixturePage(url: String) = fixture != null && (url == landing || site.readerLink(landing, url))
         if (site.supportsReader) {
             readerOptions = filters.readerOptions(options)
             readerMedia = ReaderMedia(site) { url ->
@@ -464,12 +465,13 @@ class BrowserActivity : Activity() {
                     if (desktop && facebook && target == null && site.accepts(raw) &&
                         request.hasGesture() && request.url.path == "/") setDesktop(false)
                 }
-                if (fixture == null && site.accepts(raw)) return false
+                if (fixture == null && site.accepts(raw) || request.method == "GET" && fixturePage(raw)) return false
                 toast("This link is outside the current site.")
                 return true
             }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (fixture != null && request.isForMainFrame && request.url.toString() == landing) {
+                if (fixture != null && request.isForMainFrame && request.method == "GET" &&
+                    fixturePage(request.url.toString())) {
                     return WebResourceResponse("text/html", "UTF-8", 200, "OK",
                         mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(fixture.toByteArray()))
                 }
@@ -930,6 +932,7 @@ class BrowserActivity : Activity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     private fun previous() {
+        if (reader?.cancelSearch() == true) return
         val web = browser
         if (web != null && web.canGoBack()) web.goBack() else finish()
     }

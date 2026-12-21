@@ -43,30 +43,40 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         return node.getClientRects().length > 0 && getComputedStyle(node).visibility === "visible";
     };
     // Dialogs and login forms count even though we never extract their contents.
-    if (Array.from(document.querySelectorAll('dialog[open],[aria-modal="true"],input[type=password]'))
+    if (Array.from(document.querySelectorAll('dialog[open],[aria-modal="true"],input[type=password],iframe[src*="recaptcha" i],iframe[src*="hcaptcha" i],#challenge-running,#challenge-form'))
         .some(n => n.getClientRects().length && getComputedStyle(n).visibility === "visible")) return null;
 
+    const redditSearch = site === "Reddit" && /^\/(?:r\/[\w+]+\/)?search\/?$/.test(path);
+    const youtubeWatch = site === "YouTube" && detail;
+    // A single path component might be a profile or a personal utility
+    // page. Only read public-facing post units in a recognized feed below.
+    const facebookTimeline = site === "Facebook" && !detail && !feeds.Facebook.test(path) && (
+        /^\/groups\/[\w.-]+\/(?:feed|discussion|posts)\/?$/.test(path) ||
+        (/^\/[\w.-]+(?:\/posts)?\/?$/.test(path) &&
+            !/^\/(?:[\w.-]+\.php|me|chat|messages?|messenger|inbox|accounts?|security|privacy|settings|login|logout|checkpoint|recover|notifications|search|friends|events|marketplace|saved|stories|reels?|gaming|help|bookmarks|groups|pages|menu|ads|business|videos?|memories|requests)(?:\/|$)/i.test(path)));
+    const searchCards = 'shreddit-search-post,[data-testid="post-container"],[data-testid="search-post"],[data-testid="search-post-unit"],[data-testid="search-post-with-content-preview"],[data-testid="sdui-post-unit"],.search-result-link,article,faceplate-tracker[post][noun="post"]';
+    const searchLinks = ':is(main,[role="main"],#search-results) a[href*="/comments/"]';
     const adapters = {
         Reddit: {
-            cards:'shreddit-post,.thing.link,article[data-post-lite]',
+            cards:'shreddit-post,.thing.link,article[data-post-lite]' + (redditSearch ? ',' + searchCards : ''),
             route:/^\/(?:(?:r\/[\w+]+|(?:u|user)\/[\w-]+)\/)?comments\/\w+(?:\/.*)?$/,
-            title:'[slot="title"],a.title,h2',
-            author:'[slot="credit-bar"] a[href*="/r/"],a.subreddit,[data-nameplate-type]',
-            body:'[slot="text-body"],.expando .usertext-body',
-            counts:'[slot="score"],[data-testid="post-score"],.midcol .score,a.comments',
+            title:'[slot="title"],a.title,h2' + (redditSearch ? ',a.search-title,[data-testid="post-title"],[data-testid="post-title-text"],[data-testid="search-post-title"],h3 a[href*="/comments/"]' : ''),
+            author:'[slot="credit-bar"] a[href*="/r/"],a.subreddit,[data-nameplate-type],a.search-subreddit-link',
+            body:'[slot="text-body"],.expando .usertext-body,.search-result-body,[data-testid="post-content"],[data-testid="sdui-post-unit"] a:not([data-testid])[href*="/comments/"]',
+            counts:'[slot="score"],[data-testid="post-score"],.midcol .score,a.comments,[data-testid="search-counter-row"]',
             comments:'shreddit-comment,.thing.comment,details:has([data-lite-comment-body])',
             commentText:'[slot="comment"],[data-lite-comment-body],.usertext-body',
             commentAuthor:'summary a,[slot="commentMeta"] a[href*="/user/"],a.author,[data-testid="comment_author_link"]',
             cdn:/^(?:preview|external-preview|i)\.redd\.it$/,
         },
         YouTube: {
-            cards:'ytm-media-item,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytd-rich-item-renderer,ytd-video-renderer,ytd-playlist-video-renderer,yt-lockup-view-model,ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2,yt-shorts-lockup-view-model,ytd-reel-item-renderer,ytm-reel-item-renderer',
-            post:'ytd-watch-flexy,ytm-watch,ytm-watch-flexy,ytm-watch-container,ytd-reel-video-renderer[is-active],ytm-reel-item-renderer[is-active],ytm-slim-video-information-renderer',
+            cards:'ytm-media-item,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-video-renderer,ytm-rich-item-renderer,ytm-playlist-video-renderer,ytd-rich-item-renderer,ytd-video-renderer,ytd-playlist-video-renderer,yt-lockup-view-model,ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2,yt-shorts-lockup-view-model,ytd-reel-item-renderer,ytm-reel-item-renderer',
+            post:'ytd-watch-flexy,ytm-watch,ytm-watch-flexy,ytm-watch-container,ytd-reel-video-renderer[is-active],ytm-reel-item-renderer[is-active],ytm-slim-video-information-renderer,ytm-watch-metadata-renderer,ytd-watch-metadata,ytm-slim-video-metadata-renderer,ytm-video-primary-info-renderer,ytm-slim-video-metadata-section-renderer,yt-video-metadata-view-model',
             route:/^\/(?:watch\?v=[\w-]+|shorts\/[\w-]+\/?)$/,
             title:'.media-item-headline,#video-title,h3,.yt-lockup-metadata-view-model__title,.shortsLockupViewModelHostMetadataTitle,.shortsLockupViewModelHostOutsideMetadataTitle,.reel-item-endpoint-title,span[role=heading]',
-            headline:'ytd-watch-metadata h1,ytm-slim-video-information-renderer h1,.slim-video-information-title,ytm-watch-metadata-renderer h1,#title h1,h1,.reel-title',
-            author:'.ytmBadgeAndBylineRendererItemByline,ytd-channel-name,.yt-content-metadata-view-model__metadata-row a,ytm-slim-owner-renderer .slim-owner-channel-name,#owner a[href^="/@"]',
-            body:'ytd-watch-metadata #description,ytm-expandable-video-description-body-renderer',
+            headline:'h1,.ytVideoMetadataViewModelTitle,.slim-video-information-title,.slim-video-title,.reel-title,ytm-watch-metadata-renderer [role="heading"],ytm-slim-video-metadata-renderer [role="heading"]',
+            author:'.ytmBadgeAndBylineRendererItemByline,.media-item-byline,ytd-channel-name,.yt-content-metadata-view-model__metadata-row a,ytm-slim-owner-renderer .slim-owner-channel-name,#owner a[href^="/@"],ytm-video-owner-renderer a,ytm-slim-owner-renderer a,.slim-owner-channel-name,yt-video-metadata-view-model a.slim-owner-icon-and-title[href^="/@"]',
+            body:'ytd-watch-metadata #description,ytm-expandable-video-description-body-renderer,ytm-video-description-body-renderer,ytm-watch-metadata-renderer #description,yt-video-metadata-view-model .slim-video-information-description',
             counts:'.view-count,#view-count,#metadata-line .inline-metadata-item:first-child',
             comments:'ytd-comment-view-model,ytd-comment-renderer,ytm-comment-renderer,ytm-comment-view-model',
             commentText:'#content-text,.comment-text,.yt-core-attributed-string[role="text"]',
@@ -83,14 +93,14 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             cdn:/(^|\.)(cdninstagram\.com|fbcdn\.net)$/,
         },
         Facebook: {
-            cards:'[role="article"],article,[data-pagelet^="FeedUnit"],[data-sigil~="story-div"],[data-ft*="top_level_post_id"],[data-ft*="mf_story_key"],[data-tracking-duration-id],[data-mcomponent="MContainer"][data-type="post"],[data-testid="fbfeed_story"],[role="feed"]>div',
-            route:/^\/(?:[\w.-]+\/posts\/[\w-]+|groups\/[\w.-]+\/(?:posts|permalink)\/[\w-]+|(?:story|permalink)\.php\?story_fbid=[\w-]+(?:&id=\d+)?|photo(?:\.php|\/?)\?fbid=[\w-]+|(?:watch\/?|video\.php)\?v=\d+|reels?\/\d+|(?:[\w.-]+\/)?videos\/\d+|[\w.-]+\/photos\/(?:[\w.-]+\/)?\d+)\/?$/,
+            cards:'[role="article"],article,[data-pagelet^="FeedUnit"],[data-sigil~="story-div"],[data-ft*="top_level_post_id"],[data-ft*="mf_story_key"],[data-ft*="story_fbid"],[data-post-id],[data-story-id],[id^="mall_post_"],[data-tracking-duration-id],[data-mcomponent="MContainer"][data-type="post"],[data-testid="fbfeed_story"],[role="feed"]>div',
+            route:/^\/(?:(?:[\w.-]+\/)?posts\/[\w-]+|groups\/[\w.-]+\/(?:posts|permalink)\/[\w-]+|(?:story|permalink)\.php\?story_fbid=[\w-]+(?:&id=\d+)?|photo(?:\.php|\/?)\?fbid=[\w-]+|(?:watch\/?|video\.php)\?v=\d+|reels?\/\d+|(?:[\w.-]+\/)?videos\/\d+|[\w.-]+\/photos\/(?:[\w.-]+\/)?\d+)\/?$/,
             title:'[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-sigil~="story-body"],[data-testid="post_message"],.userContent',
             fallback:'[data-mcomponent="TextArea"],[data-mcomponent="MText"],[dir="auto"],p',
             author:'h2 a,h3 a,strong a,header a,[data-sigil~="actor-link"],[data-ad-rendering-role="profile_name"]',
             counts:'[aria-label^="All reactions" i],[aria-label$=" reactions" i],[aria-label$=" views" i]',
-            comments:'[aria-label^="Comment by " i],[aria-label^="Reply by " i],[data-sigil~="comment"],[data-commentid]',
-            commentText:'[data-sigil~="comment-body"],[dir="auto"],[data-mcomponent="TextArea"]',
+            comments:'[aria-label^="Comment by " i],[aria-label^="Reply by " i],[data-sigil~="comment"],[data-commentid],[data-comment-id],[data-type="comment"]',
+            commentText:'[data-sigil~="comment-body"],[dir="auto"],[data-mcomponent="TextArea"],[data-mcomponent="MText"],p',
             commentAuthor:'strong a,h3 a,a[role="link"]',
             cdn:/(^|\.)fbcdn\.net$/,
         },
@@ -153,6 +163,9 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         const param = name => u.searchParams.get(name) || "";
         if (site === "YouTube" && target === "/watch") target += "?v=" + param("v");
         if (site === "Facebook") {
+            const group = /^\/groups\/([\w.-]+)\/?$/.exec(target);
+            if (group && /^[\w-]+$/.test(param("multi_permalinks")))
+                target = "/groups/" + group[1] + "/posts/" + param("multi_permalinks") + "/";
             if (/^\/(?:story|permalink)\.php$/.test(target)) {
                 const id = param("id"), story = param("story_fbid");
                 if (!/^[\w-]+$/.test(story) || (id && !/^\d+$/.test(id))) return;
@@ -173,21 +186,48 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             u.pathname.split("/").filter(Boolean).pop();
     }
     const pageLink = link(location.href);
+    function currentVideo(node) {
+        const owner = node.closest("[video-id],[data-video-id]");
+        const id = owner?.getAttribute("video-id") || owner?.getAttribute("data-video-id");
+        return !id || id === postId(pageLink);
+    }
     if (detail) {
         const target = link(options.target || location.href);
         if (!target || !pageLink || postId(target) !== postId(pageLink)) return null;
-    } else if (pageLink || !feeds[site].test(path)) return null;
+    } else if (pageLink || !feeds[site].test(path) && !facebookTimeline) return null;
 
     const chat = '[role="log"],[aria-label="Messages" i],[aria-label="Chat" i],[data-e2e="chat-list"]';
     const sponsored = 'ytd-ad-slot-renderer,ytm-promoted-video-renderer,[aria-label="Sponsored" i],[data-e2e="ad-tag"],a[href*="/ads/about/"]';
     const commentArea = site === "Threads" ? '[data-testid="replies"],[aria-label="Replies" i]' : adapter.comments;
-    const excluded = commentArea + ',[role="navigation"],aside,#related,ytm-watch-next-secondary-results-renderer,ytd-watch-next-secondary-results-renderer,[data-test-id="relatedPins"]';
+    const excluded = commentArea + ',[role="navigation"],aside,#related,ytm-watch-next-secondary-results-renderer,ytd-watch-next-secondary-results-renderer,[data-test-id="relatedPins"]' +
+        (youtubeWatch ? ',ytm-compact-video-renderer,ytd-compact-video-renderer,ytm-media-item,ytm-reel-shelf-renderer,yt-lockup-view-model,ytm-shorts-lockup-view-model,ytm-rich-item-renderer' : '') +
+        (redditSearch ? ',[data-testid="search-community"],[data-testid="search-comment"],[data-testid="search-person"]' : '');
+    const gate = 'ytm-enforcement-message-view-model,yt-player-error-message-renderer,ytm-player-error-message-renderer,.ytp-error,.ytp-error-content-wrap,.player-error-overlay,.error-screen-interstitial,.interstitialViewModelErrorScreen,[age-restricted],[data-age-restricted],[aria-label*="age-restricted" i],[aria-label*="age restricted" i]';
+    if (youtubeWatch && Array.from(document.querySelectorAll(gate)).some(n => visible(n) && !n.closest(excluded))) return null;
+    function emptySearch() {
+        if (detail || !redditSearch && !(site === "YouTube" && (path === "/" || /^\/results\/?$/.test(path)))) return false;
+        const selector = redditSearch
+            ? '[data-testid="no-results"],[data-testid="search-no-results"],main h1,main h2,main h3,main [role="status"]'
+            : 'ytm-feed-nudge-renderer h2.feed-nudge-title,ytm-message-renderer,ytd-message-renderer,ytm-background-promo-renderer,ytd-background-promo-renderer,ytm-search-no-results-renderer,main h1,main h2';
+        return Array.from(document.querySelectorAll(selector)).slice(0,16).some(node => {
+            if (!visible(node) || node.closest(excluded)) return false;
+            const text = clean(node.innerText);
+            if (path === "/") return /^Try searching (?:for something )?to get started\b/i.test(text);
+            return /^(?:No (?:search )?results\b|(?:Sorry,? )?(?:we )?(?:couldn['’]t|could not|didn['’]t) find (?:any )?(?:results|posts)\b)/i.test(text);
+        });
+    }
+    const fbArticle = 'article,[role="article"],[data-sigil~="story-div"]';
+    function sharedStory(root,node) {
+        if (site !== "Facebook" || !root.matches(fbArticle)) return false;
+        const nested = node.closest(fbArticle);
+        return nested && nested !== root && root.contains(nested);
+    }
     function texts(root, selector, comment = false) {
         if (!selector) return [];
         const result = [];
         for (const node of root.querySelectorAll(selector)) {
             if (comment ? node.closest(adapter.comments) !== root : node.closest(excluded)) continue;
-            if (!visible(node)) continue;
+            if (!visible(node) || youtubeWatch && !currentVideo(node) || !comment && sharedStory(root,node)) continue;
             const value = clean(node.innerText);
             if (value && !result.includes(value)) result.push(value);
             if (result.length >= 24) break;
@@ -195,18 +235,20 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         return result;
     }
     function metadata(root, comment = false) {
-        const time = texts(root, 'time,abbr,faceplate-timeago,[data-sigil~="m-feed-voice-subtitle"],#published-time-text,.published-time-text', comment)[0];
+        const time = texts(root, 'time,abbr,faceplate-timeago,[data-sigil~="m-feed-voice-subtitle"],#published-time-text,.published-time-text,#date yt-formatted-string', comment)[0];
         const counts = hideCounts ? [] : texts(root, comment ? '[slot="score"],.score,#vote-count-middle' : adapter.counts, comment);
         return [time,...counts.slice(0,2)].filter(Boolean).join(" · ").slice(0,120);
     }
     function facebookStory(card) {
         const raw = card.getAttribute("data-ft");
-        if (!raw || raw.length > 8192) return;
+        const post = card.getAttribute("data-post-id") || card.getAttribute("data-story-id") ||
+            card.id?.match(/^mall_post_(\d+)$/)?.[1];
+        if ((!raw || raw.length > 8192) && !post) return;
         try {
             // IDs are often longer than Number.MAX_SAFE_INTEGER.
-            const ft = JSON.parse(raw.replace(/:\s*(\d+)(?=\s*[,}])/g, ':"$1"'));
-            const story = ft.top_level_post_id || ft.mf_story_key;
-            const id = ft.content_owner_id_new || ft.actor_id;
+            const ft = raw && raw.length <= 8192 ? JSON.parse(raw.replace(/:\s*(\d+)(?=\s*[,}])/g, ':"$1"')) : {};
+            const story = ft.top_level_post_id || ft.mf_story_key || ft.story_fbid || post;
+            const id = ft.content_owner_id_new || ft.actor_id || card.getAttribute("data-owner-id");
             if (/^[\w-]+$/.test(story || "") && (!id || /^\d+$/.test(id)))
                 return link("/story.php?story_fbid=" + story + (id ? "&id=" + id : ""));
         } catch {}
@@ -217,17 +259,30 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             if (url) return url;
         }
         if (card.matches("a[href]")) return link(card.getAttribute("href"));
+        const story = site === "Facebook" && facebookStory(card);
         let fallback;
+        // Some mobile timestamps are link-like controls rather than anchors.
+        // A tracking duration ID is never a permalink.
+        if (site === "Facebook") {
+            for (const node of card.querySelectorAll('[data-href]:is([role="link"],time,abbr,[data-sigil~="m-feed-voice-subtitle"])')) {
+                if (!visible(node) || node.closest(excluded) || sharedStory(card,node)) continue;
+                const url = link(node.getAttribute("data-href"));
+                if (!url || story && postId(url) !== postId(story)) continue;
+                if (node.matches('time,abbr,[data-sigil~="m-feed-voice-subtitle"]') || node.querySelector("time,abbr")) return url;
+                fallback ||= url;
+            }
+        }
         for (const a of card.querySelectorAll("a[href]")) {
-            if (a.closest(privateArea) || a.closest(hidden) || a.closest(excluded)) continue;
+            if (a.closest(privateArea) || a.closest(hidden) || a.closest(excluded) || sharedStory(card,a)) continue;
             const url = link(a.getAttribute("href"));
             if (!url) continue;
+            if (story && postId(url) !== postId(story)) continue;
             if (site !== "Facebook" || a.matches('[data-sigil~="m-feed-voice-subtitle"]') ||
                 a.querySelector('time,abbr,[data-sigil~="m-feed-voice-subtitle"]') ||
                 /\/(?:posts|permalink)\/|\/(?:story|permalink)\.php/.test(url)) return url;
             fallback ||= url;
         }
-        return site === "Facebook" ? facebookStory(card) || fallback : undefined;
+        return site === "Facebook" ? story || fallback : undefined;
     }
     // A blurred thumbnail can still point to the full, unblurred asset.
     const sensitive = '[nsfw]:not([nsfw="false"]),[spoiler]:not([spoiler="false"]),[over18="true"],[data-nsfw="true"],[data-blurred="true"],[aria-label*="sensitive" i],[class*="blur" i],[class*="spoiler" i],.over18';
@@ -235,6 +290,7 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         'header,[role="banner"],[aria-label*="avatar" i],[alt*="profile picture" i],[alt*="avatar" i],.ad-showing,.ad-interrupting,shreddit-ad-post,[data-promoted="true"]'].join(",");
     function safeMedia(node) {
         if (!visible(node)) return false;
+        if (node.tagName === "VIDEO" && (!node.clientWidth || !node.clientHeight)) return false;
         // closest() stops at shadow boundaries. Also check the slot that
         // displays a light-DOM poster and every enclosing player host.
         for (let n = node; n; n = n.assignedSlot || n.parentElement || n.getRootNode().host) {
@@ -297,10 +353,9 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         const images = [];
         let player;
         if (sensitivePost) return {images, video:false};
-        if (site === "YouTube") {
-            const restricted = '[age-restricted],[data-age-restricted],[aria-label*="age-restricted" i],[aria-label*="age restricted" i],ytm-enforcement-message-view-model,yt-player-error-message-renderer';
-            if (card.closest(restricted) || card.querySelector(restricted) ||
-                /\bage[- ]restricted\b|\bconfirm your age\b/i.test(card.innerText)) return {images, video:false};
+        if (site === "YouTube" && !detail) {
+            if (card.closest(gate) || card.querySelector(gate) || /\bage[- ]restricted\b|\bconfirm your age\b/i.test(card.innerText))
+                return {images, video:false};
         }
         const pathname = new URL(url).pathname;
         const clip = shortPath(pathname) || site === "Facebook" && /^\/(?:(?:[\w.-]+\/)?videos\/|video\.php|watch\/?$)/.test(pathname);
@@ -316,10 +371,11 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         if (detail && video) {
             // YouTube on mobile mounts the sticky player outside the metadata.
             const players = site === "YouTube" && path === "/watch"
-                ? document.querySelectorAll('#player video,#movie_player video,ytm-watch video,ytd-watch-flexy video')
+                ? document.querySelectorAll('#player video,#movie_player video,ytm-watch video,ytd-watch-flexy video,ytm-player video,#player-container-id video,ytd-player video,video.html5-main-video')
                 : scopes.flatMap(scope => Array.from(scope.querySelectorAll("video")));
             for (const candidate of players) {
-                if (candidate.error || !safeMedia(candidate) || candidate.closest('[data-e2e="recommend-list"]')) continue;
+                if (candidate.error || !safeMedia(candidate) || sharedStory(card,candidate) || candidate.closest('[data-e2e="recommend-list"]')) continue;
+                if (youtubeWatch && !currentVideo(candidate)) continue;
                 player = candidate;
                 if (!candidate.paused) break;
             }
@@ -347,8 +403,8 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             return {images,video,gif,player,poster};
         }
         if (!hideImages) outer: for (const scope of scopes) {
-            for (const node of scope.querySelectorAll('img,video[poster],image[href],[style*="background-image"]')) {
-                if ((node.width && node.width < 64) || (node.height && node.height < 40) || !safeMedia(node)) continue;
+            for (const node of scope.querySelectorAll('img,faceplate-img[data-testid="search_post_thumbnail"],video[poster],image[href],[style*="background-image"]')) {
+                if ((node.width && node.width < 64) || (node.height && node.height < 40) || !safeMedia(node) || sharedStory(card,node)) continue;
                 // A visible Reddit preview may be a still of the original
                 // GIF. Use only explicit, allowlisted URLs tied to that media.
                 let img = thumbnail(node);
@@ -374,6 +430,8 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         const scope = site === "Facebook" && post.querySelector(adapter.comments) ? post : document;
         for (const node of scope.querySelectorAll(adapter.comments)) {
             if (node === post || !visible(node) || node.closest('aside,#related') || node.querySelector(chat)) continue;
+            if (site === "Facebook" && scope === document && node.parentElement?.closest(adapter.cards + ',[role="feed"]')) continue;
+            if (youtubeWatch && !currentVideo(node)) continue;
             const author = texts(node,adapter.commentAuthor,true)[0] || node.getAttribute("author") || "";
             let body = texts(node,adapter.commentText,true).filter(t => t !== author);
             if (!body.length && node.matches('[data-e2e^="comment-level-"]')) body = [clean(node.innerText)];
@@ -392,10 +450,15 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
     }
     const seen = new Set(), items = [];
     let last, player, blockedVideo = false;
-    const selector = detail && adapter.post || adapter.cards;
+    const selector = redditSearch ? adapter.cards + ',' + searchLinks : detail && adapter.post || adapter.cards;
     const candidates = Array.from(document.querySelectorAll(selector));
-    if (detail && !candidates.length && adapter.post) candidates.push(...document.querySelectorAll(adapter.cards));
+    if (detail && !youtubeWatch && !candidates.length && adapter.post) candidates.push(...document.querySelectorAll(adapter.cards));
     for (const card of detail ? candidates.slice(0,100) : candidates.slice(-100)) {
+        if (redditSearch && card.matches("a[href]") && card.parentElement.closest(adapter.cards)) continue;
+        if (youtubeWatch && !currentVideo(card)) continue;
+        if (facebookTimeline && !card.closest('[role="feed"],[data-pagelet^="FeedUnit"],[data-sigil~="m-feed"],[data-sigil~="story-div"],#timelineBody')) continue;
+        if (site === "Facebook" && (card.parentElement?.closest(fbArticle) ||
+            card.matches('[role="feed"]>div:not([data-ft],[data-post-id],[data-story-id],[role="article"])') && card.querySelector(fbArticle))) continue;
         // The site filter may already have hidden the entire detail card.
         // Tell the UI why without exposing any text or media from the post.
         const flags = site === "Reddit" ? redditMedia(card) : null;
@@ -407,13 +470,17 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             continue;
         }
         if (!visible(card) || card.closest(excluded) || card.querySelector(chat) ||
-            card.matches('[promoted],[is-promoted="true"],.promotedlink') || card.querySelector(sponsored)) continue;
+            card.matches('[promoted],[is-promoted="true"],.promotedlink,[data-promoted="true"],[data-sigil~="sponsored"],[data-ft*="sponsored_hash"]') ||
+            (!youtubeWatch && card.querySelector(sponsored))) continue;
         if (site === "Facebook" && texts(card,'[data-mcomponent="MText"],[data-sigil~="m-feed-voice-subtitle"]').some(t => /^Sponsored$/i.test(t))) continue;
-        if (site === "YouTube" && hideShorts &&
+        if (site === "YouTube" && !detail && hideShorts &&
             (card.closest('ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2,yt-shorts-lockup-view-model,ytd-reel-item-renderer,ytm-reel-item-renderer,ytm-reel-shelf-renderer,ytd-reel-shelf-renderer,[is-shorts]') ||
                 card.querySelector('[overlay-style="SHORTS"],a[href^="/shorts/"],a[href*="youtube.com/shorts/"]'))) continue;
         const post = detail && adapter.post && card.matches(adapter.post);
-        const url = post ? pageLink : permalink(card) || (detail && pageLink);
+        const standalone = detail && (site !== "Facebook" || !card.closest('[role="feed"]') &&
+            !card.matches("[data-post-id],[data-story-id],[data-ft]") &&
+            !Array.from(card.querySelectorAll(fbArticle)).some(node => !node.closest(commentArea)));
+        const url = post ? pageLink : permalink(card) || (standalone && pageLink);
         if (!url || seen.has(url) || (detail && postId(url) !== postId(pageLink))) continue;
         if (hideShorts && ["Pinterest","Threads","Tumblr"].includes(site) && card.querySelector("video")) continue;
         let author = texts(card, adapter.author)[0];
@@ -430,6 +497,10 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         if (!titles.length && adapter.fallback) titles.push(...texts(card,adapter.fallback).filter(t => t !== author));
         if (["Threads","Facebook","Instagram"].includes(site)) titles.sort((a,b) => b.length-a.length);
         let title = titles[0];
+        if (redditSearch && !title) {
+            const heading = card.matches("a[href]") ? card : card.querySelector('a[href*="/comments/"]');
+            if (visible(heading)) title = clean(heading.innerText || heading.getAttribute("aria-label"));
+        }
         const mediaInfo = media(card,url,flags);
         if (!title && mediaInfo.images.length) {
             const image = card.querySelector("img[alt]");
@@ -474,5 +545,5 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         (end || last).scrollIntoView({block:"start",behavior:"instant"});
     }
     return {page:location.href,items:items.slice(-60),detail,comments,player:!!player,
-        blockedVideo:blockedVideo && !items.length};
+        blockedVideo:blockedVideo && !items.length,emptyResults:!items.length && !candidates.length && emptySearch()};
 }

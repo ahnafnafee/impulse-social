@@ -4,6 +4,53 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FeedReaderTest {
+    @Test fun encodeSearchTextAsOneQueryOnTheCurrentSite() {
+        val reddit = sites.single { it.name == "Reddit" }
+        val youtube = sites.single { it.name == "YouTube" }
+        assertEquals("https://old.reddit.com/search/?q=C%2B%2B+%26+Kotlin",
+            reddit.readerSearchUrl("https://old.reddit.com/r/books/comments/abc/title/", " C++ & Kotlin "))
+        assertEquals("https://m.youtube.com/results?search_query=tea%2Fcoffee%3F%23",
+            youtube.readerSearchUrl("https://m.youtube.com/watch?v=123", "tea/coffee?#"))
+        for ((site, page) in listOf(reddit to "https://www.reddit.com/", youtube to "https://www.youtube.com/")) {
+            for (query in listOf("日本語", "A + B", "b&sort=best", "https://other.example?q=123", "100%")) {
+                val url = site.readerSearchUrl(page, query)!!
+                assertTrue(url.startsWith(page))
+                assertEquals(query, site.readerSearchQuery(url))
+                assertFalse(site.readerLink(page, url))
+            }
+            assertNull(site.readerSearchUrl(page, "    "))
+            assertNull(site.readerSearchUrl(page, "a".repeat(251)))
+            assertNull(site.readerSearchUrl(page, "a\nb"))
+        }
+        assertEquals("bread baking", reddit.readerSearchQuery("https://www.reddit.com/r/food/search?sort=top&q=bread%20baking"))
+        assertNull(reddit.readerSearchQuery("https://www.reddit.com/r/food/comments/abc/search/?q=test"))
+        assertNull(youtube.readerSearchQuery("https://www.youtube.com/results?search_query=%00"))
+    }
+
+    @Test fun rejectPrivateAndUnsupportedSearchOrigins() {
+        val reddit = sites.single { it.name == "Reddit" }
+        val youtube = sites.single { it.name == "YouTube" }
+        for (source in listOf("https://chat.reddit.com/", "https://accounts.reddit.com/",
+            "https://www.reddit.com/message/inbox/", "https://www.reddit.com/login/",
+            "https://www.reddit.com.evil.example/", "https://other@www.reddit.com/",
+            "https://www.reddit.com/u/name/../search", "http://www.reddit.com/")) {
+            assertNull(source, reddit.readerSearchUrl(source, "books"))
+        }
+        assertNull(youtube.readerSearchUrl("https://accounts.google.com/", "music"))
+        assertNull(youtube.readerSearchUrl("https://consent.youtube.com/", "music"))
+        assertNull(sites.first { it.name == "Facebook" }.readerSearchUrl("https://www.facebook.com/", "news"))
+    }
+
+    @Test fun recognizeGroupPostRedirectsWithoutAdmittingQueriesAsCardLinks() {
+        val facebook = sites.single { it.name == "Facebook" }
+        val page = "https://m.facebook.com/"
+        val groupUrl = page + "groups/books/?ref=feed&multi_permalinks=123"
+        assertTrue(facebook.readerDetailPage(groupUrl))
+        assertFalse(facebook.readerLink(page, groupUrl))
+        assertFalse(facebook.readerDetailPage(page + "groups/books/?ref=feed"))
+        assertTrue(facebook.readerLink(page, page + "posts/123"))
+    }
+
     @Test fun recognizeDirectRedditPermalinksWithoutAFeedOrSavedCard() {
         val reddit = sites.single { it.name == "Reddit" }
         for (url in listOf(

@@ -4,14 +4,23 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.widget.*
 import org.json.JSONObject
 import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
 
 private val postRoutes = mapOf(
     "YouTube" to Regex("/(?:watch\\?v=[\\w-]+|shorts/[\\w-]+/?)"),
@@ -21,7 +30,7 @@ private val postRoutes = mapOf(
         "(?:story|permalink)\\.php\\?story_fbid=[\\w-]+(?:&id=\\d+)?" +
         "|photo(?:\\.php|/?)\\?fbid=[\\w-]+" +
         "|(?:watch/?|video\\.php)\\?v=\\d+" +
-        "|(?:reels?/\\d+|(?:[\\w.-]+/)?videos/\\d+|groups/[\\w.-]+/(?:posts|permalink)/[\\w-]+" +
+        "|(?:posts/[\\w-]+|reels?/\\d+|(?:[\\w.-]+/)?videos/\\d+|groups/[\\w.-]+/(?:posts|permalink)/[\\w-]+" +
         "|[\\w.-]+/(?:posts/[\\w-]+|photos/(?:[\\w.-]+/)?\\d+))/?)"),
     "Pinterest" to Regex("/pin/[\\w-]+/?"),
     "Threads" to Regex("/@[\\w.]+/post/[\\w-]+/?"),
@@ -64,10 +73,47 @@ internal fun Site.readerDetailPage(page: String): Boolean {
     if (postRoutes[name]?.matches(uri.rawPath) == true) return true
     return when (name) {
         "YouTube" -> uri.rawPath == "/watch" && uri.rawQuery != null
-        "Facebook" -> uri.rawPath in setOf("/story.php", "/permalink.php", "/photo", "/photo/",
-            "/photo.php", "/watch", "/watch/", "/video.php") && uri.rawQuery != null
+        "Facebook" -> uri.rawQuery != null && (uri.rawPath in setOf("/story.php", "/permalink.php", "/photo",
+            "/photo.php", "/photo/", "/watch", "/watch/", "/video.php") ||
+            uri.rawPath.matches(Regex("/groups/[\\w.-]+/?")) &&
+            uri.rawQuery.split('&').any { it.matches(Regex("multi_permalinks=[\\w-]+")) })
         else -> false
     }
+}
+
+private const val SEARCH_LIMIT = 250
+private val searchFeeds = mapOf(
+    "Reddit" to Regex("/(?:r/[\\w+]+/?)?(?:(?:hot|new|rising|top|best|controversial|search)/?)?"),
+    "YouTube" to Regex("/(?:results|feed/(?:subscriptions|trending|history|explore)|playlist|@[\\w.-]+/(?:videos|streams))?/?"),
+)
+
+/** Search only from public Reader routes and keep the query on the current profile's origin. */
+private fun Site.searchSource(page: String): URI? {
+    val feeds = searchFeeds[name] ?: return null
+    if (!accepts(page)) return null
+    val uri = URI(page)
+    if (!readerOrigin(uri) || uri.normalize() != uri) return null
+    return uri.takeIf { feeds.matches(it.rawPath) || readerDetailPage(page) }
+}
+
+internal fun Site.readerSearchUrl(page: String, text: String): String? {
+    val source = searchSource(page) ?: return null
+    val query = text.trim()
+    if (query.isEmpty() || query.length > SEARCH_LIMIT || query.any(Char::isISOControl)) return null
+    val path = if (name == "Reddit") "/search/?q=" else "/results?search_query="
+    return "https://" + source.host + path + URLEncoder.encode(query, "UTF-8")
+}
+
+internal fun Site.readerSearchQuery(page: String): String? {
+    val source = searchSource(page) ?: return null
+    val field = when {
+        name == "Reddit" && source.rawPath.matches(Regex("/(?:r/[\\w+]+/)?search/?")) -> "q="
+        name == "YouTube" && source.rawPath.trimEnd('/') == "/results" -> "search_query="
+        else -> return null
+    }
+    val raw = source.rawQuery?.split('&')?.firstOrNull { it.startsWith(field) } ?: return null
+    return runCatching { URLDecoder.decode(raw.substringAfter('='), "UTF-8") }.getOrNull()
+        ?.trim()?.takeIf { it.length in 1..SEARCH_LIMIT && it.none(Char::isISOControl) }
 }
 
 internal enum class ReaderPlayback { TEXT, PLAYER, WAIT, WEBSITE }
@@ -152,15 +198,16 @@ internal class FeedReader(
     }
 
     private val rows = ArrayList<Entry>()
+    private var sideThumbnails = false
     private val adapter = object : BaseAdapter() {
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun areAllItemsEnabled() = false
         override fun isEnabled(position: Int) = !detail || rows.getOrNull(position) is Photo
-        override fun getViewTypeCount() = 3
+        override fun getViewTypeCount() = 4
         override fun getItemViewType(position: Int) = when (rows[position]) {
-            is Post -> 0
+            is Post -> if (sideThumbnails) 3 else 0
             is Photo -> 1
             is Comment -> 2
         }
@@ -216,9 +263,25 @@ internal class FeedReader(
                 addView(author, LayoutParams(0, -2, 1f))
                 addView(badge)
             }, LayoutParams(-1, -2))
-            addView(title)
-            addView(summary)
-            addView(thumbnail, LayoutParams(-1, dp(if (compact) 100 else 192)).apply { topMargin = dp(12) })
+            if (sideThumbnails) {
+                // Reddit search often provides only a tiny preview. Use a separate
+                // recycled layout so opening the post can still show full media.
+                addView(LinearLayout(context).apply {
+                    addView(LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        addView(title)
+                        addView(summary)
+                    }, LayoutParams(0, -2, 1f))
+                    addView(thumbnail, LayoutParams(dp(64), dp(64)).apply {
+                        marginStart = dp(12)
+                        topMargin = dp(6)
+                    })
+                }, LayoutParams(-1, -2))
+            } else {
+                addView(title)
+                addView(summary)
+                addView(thumbnail, LayoutParams(-1, dp(if (compact) 100 else 192)).apply { topMargin = dp(12) })
+            }
             addView(meta)
         }
         fun bind(post: Post) {
@@ -260,7 +323,10 @@ internal class FeedReader(
     private var detail = false
     private var player = false
     private var inPip = false
-    private val heading = label(23f, 650, ink)
+    private val heading = label(23f, 650, ink).apply {
+        setSingleLine()
+        ellipsize = TextUtils.TruncateAt.END
+    }
     private val notice = label(13f, 500, secondary)
     private val more = button("Load more").apply { setOnClickListener { scan(0, true) } }
     private val list = ListView(context).apply {
@@ -277,21 +343,126 @@ internal class FeedReader(
             web.loadUrl(post.url)
         }
     }
+
+    private fun icon(name: String, resource: Int, action: () -> Unit) = ImageButton(context).apply {
+        contentDescription = name
+        setImageResource(resource)
+        setColorFilter(accent)
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = RippleDrawable(ColorStateList.valueOf(0x22777777), null, shape(ink, 24))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        setOnClickListener { action() }
+    }
+
+    private inner class SearchEditor : LinearLayout(web.context) {
+        private val keyboard = context.getSystemService(InputMethodManager::class.java)
+        private val clear = icon("Clear search", R.drawable.lucide_x) { reset() }
+        private val field = EditText(web.context).apply {
+            hint = "Search " + site.name
+            setHintTextColor(secondary)
+            setTextColor(ink)
+            typeface = font
+            textSize = 17f
+            background = null
+            setPadding(0, dp(10), 0, dp(10))
+            minHeight = dp(48)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine()
+            filters = arrayOf(InputFilter.LengthFilter(SEARCH_LIMIT))
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(text: Editable?) {
+                    clear.visibility = if (text.isNullOrEmpty()) GONE else VISIBLE
+                }
+            })
+            setOnEditorActionListener { _, action, event ->
+                if (action == EditorInfo.IME_ACTION_SEARCH ||
+                    event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN) {
+                    submit()
+                    true
+                } else false
+            }
+        }
+        init {
+            visibility = GONE
+            background = shape(soft, 28)
+            gravity = Gravity.CENTER_VERTICAL
+            addView(icon("Cancel search", R.drawable.lucide_arrow_left) { cancelSearch() })
+            addView(field, LayoutParams(0, -2, 1f))
+            addView(clear)
+            addView(icon("Submit search", R.drawable.lucide_search) { submit() })
+        }
+        fun reset(value: String = "") {
+            header.visibility = GONE
+            empty.visibility = GONE
+            visibility = VISIBLE
+            field.setText(value)
+            field.setSelection(field.length())
+            field.requestFocus()
+            field.post {
+                if (field.isShown && field.hasFocus()) keyboard?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        fun close() {
+            keyboard?.hideSoftInputFromWindow(field.windowToken, 0)
+            field.clearFocus()
+            field.setText("")
+            visibility = GONE
+            header.visibility = VISIBLE
+            if (rows.isEmpty()) empty.visibility = VISIBLE
+        }
+        private fun submit() {
+            if (page != web.url) return
+            val target = site.readerSearchUrl(page, field.text.toString()) ?: return
+            hide()
+            web.loadUrl(target)
+        }
+    }
+
+    private val searchButton = if (site.name in searchFeeds)
+        icon("Search " + site.name, R.drawable.lucide_search) { openSearch() } else null
+    private val header = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(10), 0, dp(10))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(heading)
+            addView(notice)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        searchButton?.let { addView(it) }
+        addView(button("Website").apply { setOnClickListener { website() } })
+    }
+    private val editor = if (site.name in searchFeeds) SearchEditor() else null
+    private val emptyMessage = label(20f, 600, ink).apply { gravity = Gravity.CENTER }
+    private val empty = LinearLayout(context).apply {
+        visibility = View.GONE
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(emptyMessage)
+        addView(button("Search " + site.name).apply { setOnClickListener { openSearch() } },
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
+    }
     private val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(color("background", 0xf4f8f5))
         setPadding(dp(14), 0, dp(14), dp(8))
-        addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(10), 0, dp(10))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(heading)
-                addView(notice)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(button("Website").apply { setOnClickListener { website() } })
-        }, LinearLayout.LayoutParams(-1, -2))
+        addView(header, LinearLayout.LayoutParams(-1, -2))
+        editor?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(10), 0, dp(10)) }) }
+        addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun openSearch() {
+        editor?.reset(site.readerSearchQuery(page).orEmpty())
+    }
+
+    fun cancelSearch(): Boolean {
+        if (editor?.visibility != View.VISIBLE) return false
+        editor.close()
+        return true
     }
 
     // Keep one feed for Back. A reloaded feed may only have its first page in the DOM.
@@ -341,6 +512,7 @@ internal class FeedReader(
     }
 
     fun hide() {
+        cancelSearch()
         generation++
         pending?.let(web::removeCallbacks)
         pending = null
@@ -525,16 +697,21 @@ internal class FeedReader(
                     if (rows.size >= 300) break
                 }
             }
-            if (before == rows.size && (items != null || detail) && attempt < 3) {
+            if (before == rows.size && (items != null || detail) && attempt < 3 &&
+                data?.optBoolean("emptyResults") != true) {
                 schedule(650L * (attempt + 1)) { scan(attempt + 1, append, manual) }
                 return@evaluateJavascript
             }
-            if (rows.isEmpty()) {
+            val query = site.readerSearchQuery(page)
+            sideThumbnails = site.name == "Reddit" && !detail && query != null
+            val emptyHome = site.name == "YouTube" && !hideHome && site.searchSource(page)?.rawPath == "/"
+            if (rows.isEmpty() && (data?.optBoolean("emptyResults") != true || detail ||
+                    !emptyHome && query == null)) {
                 if (manual) Toast.makeText(context, "Showing the website. Reader is unavailable here.",
                     Toast.LENGTH_SHORT).show()
                 return@evaluateJavascript
             }
-            val saved = history?.takeIf { it.page == page }
+            val saved = history?.takeIf { it.page == page && rows.isNotEmpty() }
             if (saved != null) {
                 // Restore pagination only after a valid feed from the same session reappears.
                 val current = rows.filterIsInstance<Post>().associateBy { it.url }
@@ -553,7 +730,15 @@ internal class FeedReader(
                 before == rows.size -> "Check for more posts"
                 else -> "Load more"
             }
-            heading.text = if (detail) "Post" else "Reader"
+            empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+            list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+            emptyMessage.text = if (emptyHome) "Find a video to watch" else "No results found"
+            searchButton?.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+            heading.text = query ?: when {
+                !detail -> "Reader"
+                site.name == "YouTube" -> "Video"
+                else -> "Post"
+            }
             notice.show(if (detail) "" else site.readerVideoNotice(hideShorts, hideVideo))
             adapter.notifyDataSetChanged()
             if (view.parent == null) {
