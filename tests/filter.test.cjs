@@ -16,13 +16,18 @@ function readCards(site, host, path, links, {hidden=false,blocked=false,chat=fal
     window.top = window;
     const visible = {closest:()=>null, getClientRects:()=>[{}],querySelector:()=>null,matches:()=>false};
     const text = {...visible,innerText:"Quiet morning"};
+    // A byline may include "title" in its class name. Match the exact
+    // selector for each fixture element instead of fragments of the list.
+    const headline = ['[slot="title"]','.media-item-headline','span[dir="auto"]','[data-ad-preview="message"]',
+        '[data-test-id="pin-title"]','[data-e2e="video-desc"]','h1'];
+    const byline = ['header a','h2 a','strong a','.media-item-byline'];
     const nodes = links.map(href=>({
         ...visible, matches:()=>false, querySelector:()=>null,
         closest:q=>blocked || chat && q.includes('role="log"') ? {} : null, getClientRects:()=>hidden ? [] : [{}],
         getAttribute:key=>key==="permalink" ? href : null,
         querySelectorAll:q=>q==="a[href]" ? [{...visible,getAttribute:()=>href}] : q.startsWith("[data-href]") ? [] :
-            /header a|h2 a|strong a/.test(q) ? [{...visible,innerText:"The author"}] :
-            /title|headline|desc|message|span|h1|h2/.test(q) ? [text] : [],
+            byline.some(s=>q.split(",").includes(s)) ? [{...visible,innerText:"The author"}] :
+            headline.some(s=>q.split(",").includes(s)) ? [text] : [],
     }));
     const document = {querySelectorAll:q=>q.includes("password")?(dialog?[visible]:[]):
         q.includes("data-impulse-reader-video") || q.includes("shreddit-comment") ? [] : nodes};
