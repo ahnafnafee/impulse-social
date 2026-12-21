@@ -46,7 +46,7 @@ test("the Android playback service follows audible media without reporting dupli
     assert.deepEqual(reports, ["playing","paused"]);
 });
 
-function page(options, fetch) {
+function page(options, fetch, XMLHttpRequest) {
     const elements = {};
     const events = {};
     const location = new URL(options.home);
@@ -62,8 +62,9 @@ function page(options, fetch) {
     class MutationObserver {
         constructor(callback) { events.mutate = callback; }
         observe() {}
+        disconnect() {}
     }
-    const window = { fetch, addEventListener(name, fn) { events[name] = fn; } };
+    const window = { fetch, XMLHttpRequest, addEventListener(name, fn) { events[name] = fn; } };
     window.top = window;
     const document = {
         head: { append(node) { node.isConnected = true; } },
@@ -128,11 +129,79 @@ test("YouTube removes player ads from initial loads and subsequent videos only",
     }
 });
 
+test("YouTube filters nested mobile launches, player config and prefixed watch responses", async () => {
+    const home = "https://m.youtube.com/";
+    const payload = () => ({adSlots:[{}], adBreakHeartbeatParams:"ad", videoDetails:{title:"Film"}});
+    const clean = {videoDetails:{title:"Film"}};
+    const prefix = ")]}'\n";
+    const {window} = page({site:"YouTube", home, ads:true}, () => {
+        const response = new Response(prefix + JSON.stringify([{playerResponse:payload()}, {response:{title:"Watch"}}]));
+        Object.defineProperty(response, "url", {value:home + "watch?v=test&pbj=1"});
+        return response;
+    });
+    window.ytInitialData = JSON.stringify({playerResponse:payload()});
+    assert.deepEqual(JSON.parse(window.ytInitialData), {playerResponse:clean});
+    window.ytplayer = {};
+    window.ytplayer.config = {args:{player_response:JSON.stringify(payload()), raw_player_response:payload()}};
+    window.ytplayer.bootstrapPlayerResponse = payload();
+    assert.deepEqual(window.ytplayer.bootstrapPlayerResponse, clean);
+    assert.deepEqual(JSON.parse(window.ytplayer.config.args.player_response), clean);
+    assert.deepEqual(window.ytplayer.config.args.raw_player_response, clean);
+    const result = await window.fetch();
+    assert.equal(await result.text(), prefix + JSON.stringify([{playerResponse:clean}, {response:{title:"Watch"}}]));
+});
+
+test("YouTube filters complete player XHRs, preserving partial data, other origins and video streams", () => {
+    class XHR {
+        responseURL = "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false";
+        readyState = 3;
+        responseType = "";
+        value = JSON.stringify({playerAds:[1], streamingData:{formats:[1]}});
+        get responseText() { return this.value; }
+        get response() { return this.value; }
+    }
+    page({site:"YouTube", home:"https://www.youtube.com/", ads:true}, undefined, XHR);
+    const x = new XHR();
+    assert.equal(x.responseText, x.value);
+    x.readyState = 4;
+    assert.deepEqual(JSON.parse(x.response), {streamingData:{formats:[1]}});
+    assert.equal(x.response, x.responseText);
+    x.responseURL = "https://example.org/youtubei/v1/player";
+    assert.equal(x.response, x.value);
+    x.responseURL = "https://m.youtube.com/youtubei/v1/next";
+    x.value = "not json adPlacements";
+    assert.equal(x.responseText, x.value);
+    x.responseType = "json";
+    x.value = {playerResponse:{adPlacements:[1], captions:{}}};
+    assert.deepEqual(x.response, {playerResponse:{captions:{}}});
+});
+
+test("YouTube restores shared video on ad exit without seeking or overriding user settings", () => {
+    const p = page({site:"YouTube", home:"https://m.youtube.com/", ads:true});
+    let hidden = false, showing = true;
+    const clip = {muted:false, playbackRate:1.5, currentTime:19,
+        setAttribute() { hidden = true; }, removeAttribute() { hidden = false; }};
+    const player = {classList:{contains:()=>showing}, querySelector:()=>clip, querySelectorAll:()=>[]};
+    p.document.querySelector = selector => showing && selector.includes(".ad-showing") ? player : null;
+    p.events.tick();
+    assert.deepEqual([hidden, clip.muted, clip.playbackRate], [true,true,16]);
+    p.events.tick();
+    showing = false;
+    p.events.mutate();
+    assert.deepEqual([hidden, clip.muted, clip.playbackRate, clip.currentTime], [false,false,1.5,19]);
+    clip.muted = true;
+    showing = true;
+    p.events.tick();
+    p.events.ended({target:clip});
+    assert.deepEqual([hidden, clip.muted, clip.playbackRate], [false,true,1.5]);
+});
+
 test("YouTube clicks only visible enabled skip controls during a player ad", () => {
     const p = page({site:"YouTube", home:"https://www.youtube.com/", ads:true});
     let clicks = 0;
-    const skip = {disabled:true, getClientRects:()=>[{}], click:()=>clicks++};
-    p.document.querySelector = selector => selector.includes(".ad-showing") ? {querySelector:()=>skip} : null;
+    const skip = {disabled:true, getAttribute:()=>null, getClientRects:()=>[{}], click:()=>clicks++};
+    p.document.querySelector = selector => selector.includes(".ad-showing") ?
+        {querySelector:()=>null,querySelectorAll:()=>[skip]} : null;
     p.events.tick();
     assert.equal(clicks, 0);
     skip.disabled = false;

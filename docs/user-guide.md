@@ -85,7 +85,7 @@ Shared controls vary by site.
 
 On Android, **Play in background** is on by default. Start a video with sound, then switch apps. Use Android's media controls to pause or resume. Closing the browser, switching profiles or reaching the session timer ends playback. Turn the switch off in YouTube's space settings to pause when you leave Impulse.
 
-**Block ads** filters YouTube player ad data and sponsored cards and presses visible skip buttons. It can miss ads delivered as part of the video stream. It does not load browser extensions.
+**Block ads** filters player data when a video opens or you switch videos. It also hides sponsored cards and presses available skip buttons. If YouTube already queued an ad, Impulse hides, mutes and speeds it up while the player marks it as an ad. You may see a brief blank player. Ads embedded in the video itself can still play.
 
 ### Threads
 

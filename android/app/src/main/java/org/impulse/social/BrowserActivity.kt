@@ -155,11 +155,6 @@ class BrowserActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        // Ranchu can block the whole window in eglSwapBuffers. A software WebView
-        // layer alone still uses that path. Opt other devices in before attaching views.
-        if (Build.HARDWARE != "ranchu") {
-            window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
-        }
         val session = runCatching { JSONObject(intent.getStringExtra("session") ?: "") }.getOrNull()
         val selected = session?.optInt("site", -1) ?: -1
         if (selected !in sites.indices || session == null) {
@@ -167,6 +162,11 @@ class BrowserActivity : Activity() {
             return
         }
         site = sites[selected]
+        // Use the video compositor for YouTube. Keep other emulator windows
+        // on the software path because Ranchu can block in eglSwapBuffers.
+        if (Build.HARDWARE != "ranchu" || site.name == "YouTube") {
+            window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        }
         profiles = SiteProfiles(getSharedPreferences("profiles", MODE_PRIVATE), site)
         profile = profiles.selected
         colors = session.optJSONObject("palette") ?: JSONObject()

@@ -185,53 +185,185 @@ function installFocus(options) {
     if (muted.length) hide.push("[data-impulse-muted]");
     style.textContent = [
         ...hide.map(selector => ":is(" + selector + "){display:none!important}"),
+        options.ads && site === "YouTube" ? "video[data-impulse-ad]{opacity:0!important}" : "",
         compact ? selectors.media + "{max-height:160px!important;object-fit:contain!important}" : "",
         gray ? "html::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:2147483647;backdrop-filter:grayscale(1)}" : "",
     ].join("\n");
 
     const youtubeAds = options.ads && site === "YouTube" && /^(www\.|m\.)?youtube\.com$/.test(location.hostname);
-    if (youtubeAds) {
-        // The initial page and the in-page video player receive separate payloads.
-        // Leave playback URLs, captions, authentication and unrelated requests alone.
-        function stripPlayerAds(player) {
-            if (!player || typeof player !== "object") return player;
-            for (const key of ["adPlacements", "playerAds", "adSlots", "adBreakHeartbeatParams"]) {
-                delete player[key];
+
+    // Mobile watch navigation can bundle the player with other responses, or
+    // serialize it inside the player configuration. Only descend known fields.
+    function installYouTubePlayerFilter() {
+        const adFields = ["adPlacements", "playerAds", "adSlots", "adBreakHeartbeatParams", "adBreaks"];
+        const playerFields = ["playerResponse", "player_response", "raw_player_response",
+            "bootstrapPlayerResponse", "player", "response", "config", "args", "data"];
+        function clean(data, depth = 0) {
+            if (!data || typeof data !== "object" || depth > 6) return false;
+            if (Array.isArray(data)) {
+                let changed = false;
+                for (const item of data) if (clean(item, depth + 1)) changed = true;
+                return changed;
+            }
+            let changed = false;
+            for (const key of adFields) {
+                if (Object.prototype.hasOwnProperty.call(data, key) && Reflect.deleteProperty(data, key)) changed = true;
+            }
+            for (const key of playerFields) {
+                const part = data[key];
+                if (typeof part === "string") {
+                    const filtered = cleanText(part, depth + 1);
+                    if (filtered !== part) {
+                        data[key] = filtered;
+                        changed = true;
+                    }
+                } else if (clean(part, depth + 1)) changed = true;
+            }
+            return changed;
+        }
+        function cleanText(text, depth = 0) {
+            if (!adFields.some(key => text.includes(key))) return text;
+            const prefix = text.match(/^\)\]\}'[,\s]*/)?.[0] || "";
+            try {
+                const data = JSON.parse(text.slice(prefix.length));
+                if (clean(data, depth)) return prefix + JSON.stringify(data);
+            } catch { /* Keep non-JSON and partial responses intact. */ }
+            return text;
+        }
+        function filter(value) {
+            if (typeof value === "string") return cleanText(value);
+            clean(value);
+            return value;
+        }
+        function watch(object, key, transform = filter) {
+            const descriptor = Object.getOwnPropertyDescriptor(object, key);
+            if (descriptor && (!descriptor.configurable || !descriptor.writable)) return;
+            let value = transform(object[key]);
+            Object.defineProperty(object, key, {
+                configurable: true, enumerable: true,
+                get: () => value,
+                set: next => { value = transform(next); },
+            });
+        }
+        watch(window, "ytInitialPlayerResponse");
+        watch(window, "ytInitialData");
+        watch(window, "ytplayer", player => {
+            if (player && typeof player === "object" && Object.isExtensible(player)) {
+                watch(player, "config");
+                watch(player, "bootstrapPlayerResponse");
             }
             return player;
-        }
-        let initial = stripPlayerAds(window.ytInitialPlayerResponse);
-        const descriptor = Object.getOwnPropertyDescriptor(window, "ytInitialPlayerResponse");
-        if (!descriptor || (descriptor.configurable && descriptor.writable)) {
-            Object.defineProperty(window, "ytInitialPlayerResponse", {
-                configurable: true, enumerable: true,
-                get: () => initial,
-                set: value => { initial = stripPlayerAds(value); },
-            });
+        });
+
+        function playerRequest(raw) {
+            if (!raw) return false;
+            if (!raw.includes("/youtubei/") && !raw.includes("/watch")) return false;
+            const url = new URL(raw, location.href);
+            return url.protocol === "https:" && /^(?:(?:www\.|m\.)?youtube\.com|youtubei\.googleapis\.com)$/.test(url.hostname)
+                && /^\/(?:youtubei\/v1\/(?:player|next|reel\/reel_item_watch)|watch|watch_ajax)\/?$/.test(url.pathname);
         }
         const fetchPlayer = window.fetch;
         if (typeof fetchPlayer === "function") {
-            window.fetch = async function(input, ...args) {
-                const response = await fetchPlayer.call(this, input, ...args);
-                if (!response.ok || !response.url) return response;
-                const url = new URL(response.url);
-                if (url.origin !== location.origin || url.pathname !== "/youtubei/v1/player") return response;
+            window.fetch = async function(...args) {
+                const response = await fetchPlayer.apply(this, args);
+                if (!response.ok || !playerRequest(response.url) ||
+                    response.headers.get("content-type")?.includes("text/html")) return response;
                 try {
-                    const data = await response.clone().json();
-                    if (!data?.adPlacements && !data?.playerAds && !data?.adSlots) return response;
+                    const text = await response.clone().text();
+                    const body = cleanText(text);
+                    if (body === text) return response;
                     const headers = new Headers(response.headers);
                     headers.delete("content-length");
                     headers.delete("content-encoding");
-                    const clean = new Response(JSON.stringify(stripPlayerAds(data)), {
-                        headers, status: response.status, statusText: response.statusText,
-                    });
-                    Object.defineProperty(clean, "url", {value: response.url});
-                    return clean;
+                    const result = new Response(body, {headers, status: response.status, statusText: response.statusText});
+                    Object.defineProperty(result, "url", {value: response.url});
+                    return result;
                 } catch {
                     return response;
                 }
             };
         }
+        // XHR clients can read either property before a load listener fires.
+        // Read through the native getter and only touch complete player payloads.
+        const xhr = window.XMLHttpRequest?.prototype;
+        if (!xhr) return;
+        const cache = new WeakMap();
+        for (const key of ["response", "responseText"]) {
+            const native = Object.getOwnPropertyDescriptor(xhr, key);
+            if (!native?.get || !native.configurable) continue;
+            Object.defineProperty(xhr, key, {...native, get() {
+                const original = native.get.call(this);
+                if (this.readyState !== 4 || !["", "text", "json"].includes(this.responseType)
+                    || !playerRequest(this.responseURL)) return original;
+                const saved = cache.get(this);
+                if (saved && saved.original === original) return saved.result;
+                const result = filter(original);
+                cache.set(this, {original, result});
+                return result;
+            }});
+        }
+    }
+
+    // Ads already queued by the player can outlive a page update. Prefer the
+    // native skip control. Never seek a shared video element to the end.
+    function youtubeAdGuard() {
+        const players = "#movie_player, .html5-video-player";
+        const adPlayer = "#movie_player.ad-showing, .html5-video-player.ad-showing, " +
+            "ytm-player.ad-showing, #player.ad-showing, .html5-video-player.ad-interrupting";
+        const skipButtons = ".ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-skip-button, " +
+            ".ytp-ad-skip-button-slot button, .videoAdUiSkipButton, .ytp-ad-skip-button-container button";
+        let player, active;
+        function restore() {
+            if (!active) return;
+            const {video, muted, rate} = active;
+            active = null;
+            video.removeAttribute("data-impulse-ad");
+            if (video.playbackRate === 16) video.playbackRate = rate;
+            if (!muted && video.muted) video.muted = false;
+        }
+        const observer = new MutationObserver(check);
+        function check() {
+            const ad = document.querySelector(adPlayer);
+            const current = ad || (player?.isConnected ? player : document.querySelector(players));
+            if (player !== current) {
+                observer.disconnect();
+                player = current;
+                if (player) observer.observe(player, {attributes:true, attributeFilter:["class"]});
+            }
+            const video = ad?.querySelector("video.html5-main-video") || ad?.querySelector("video");
+            if (active && (active.video !== video || !ad.classList.contains("ad-showing") || video.ended || video.error)) {
+                restore();
+            }
+            if (!ad) return;
+            for (const button of ad.querySelectorAll(skipButtons)) {
+                if (!button.disabled && button.getAttribute("aria-disabled") !== "true" && button.getClientRects().length) {
+                    button.click();
+                    // A mobile skip button can ignore synthetic clicks. Keep
+                    // the fallback active until the player clears its ad flag.
+                    break;
+                }
+            }
+            if (!video || video.ended || video.error || !ad.classList.contains("ad-showing")) return;
+            if (!active) {
+                active = {video, muted:video.muted, rate:video.playbackRate};
+                video.setAttribute("data-impulse-ad", "");
+            }
+            if (!video.muted) video.muted = true;
+            if (video.playbackRate !== 16) {
+                try { video.playbackRate = 16; } catch { /* Some engines cap playback rate. */ }
+            }
+        }
+        document.addEventListener("playing", check, true);
+        for (const event of ["emptied", "ended", "error"]) {
+            document.addEventListener(event, e => { if (active?.video === e.target) restore(); }, true);
+        }
+        window.addEventListener("pagehide", restore);
+        return check;
+    }
+    let checkAds;
+    if (youtubeAds) {
+        checkAds = youtubeAdGuard();
+        installYouTubePlayerFilter();
     }
 
     let gesture = -Infinity;
@@ -407,11 +539,7 @@ function installFocus(options) {
     let previousPath = location.pathname;
     function apply() {
         if (!document.head || !document.body) return;
-        if (youtubeAds) {
-            const ad = document.querySelector("#movie_player.ad-showing, .html5-video-player.ad-interrupting");
-            const skip = ad?.querySelector(".ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-slot button, .videoAdUiSkipButton");
-            if (skip && !skip.disabled && skip.getClientRects().length) skip.click();
-        }
+        checkAds?.();
         if (!style.isConnected) document.head.append(style);
         const path = location.pathname.toLowerCase();
         const root = path === "/" && mainHost;
