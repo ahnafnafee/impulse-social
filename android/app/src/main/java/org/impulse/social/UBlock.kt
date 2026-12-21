@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.HttpsURLConnection
 
 /** The sandbox has no browser profile, DOM, Android bridge or network access.
- * Only WebView's background request callbacks wait for individual decisions. */
+ * Only background WebView and Reader workers wait for individual decisions. */
 internal object UBlock {
     private val worker = Executors.newSingleThreadExecutor()
     private val downloads = Executors.newSingleThreadExecutor()
@@ -106,8 +106,10 @@ internal object UBlock {
             val uri = request.url
             if (uri.scheme != "https" && uri.scheme != "http") return 0
             val type = resourceType(request.requestHeaders, uri.path.orEmpty())
-            val page = origin
-            val url = uri.toString()
+            return match(origin, uri.toString(), type)
+        }
+
+        fun match(page: String, url: String, type: String): Int {
             return try {
                 val decision = decisions.resolve(page, url, type) {
                     val args = JSONArray(listOf(page, url, type))

@@ -46,6 +46,8 @@ const SLIDERS_HORIZONTAL: &str = "M21 4L14 4 M10 4L3 4 M21 12L12 12 M8 12L3 12 M
 const ARROW_LEFT: &str = "m12 19-7-7 7-7 M19 12H5";
 const CHEVRON_RIGHT: &str = "m9 18 6-6-6-6";
 const CHECK: &str = "M20 6 9 17l-5-5";
+const SEARCH: &str = "m21 21-4.34-4.34 M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0";
+const X: &str = "M18 6 6 18 M6 6l12 12";
 fn line(d: &str, c: Color) -> El {
     canvas(Shape::new().stroke_svg(d, 2., Round, c).view_box(24., 24.)).size(24., 24.)
 }
@@ -204,9 +206,16 @@ fn group(i: usize, n: usize) -> El {
 fn title(t: &str) -> El {
     label(t, 23., 620., ink())
 }
-fn go_back(s: &mut State, tx: &mut rune::Tx) {
+fn clear_search(s: &mut State, tx: &mut rune::Tx) {
+    s.filter_query = rune::TextEdit::new("");
+    tx.scroll_to_instant(format!("page-{}", s.page), 0., 0.);
+}
+
+pub(crate) fn go_back(s: &mut State, tx: &mut rune::Tx) {
     tx.blur();
-    if let Some(page) = s.back_target() {
+    if matches!(s.page, 3 | 7 | 8) && !s.filter_query.text.is_empty() {
+        clear_search(s, tx);
+    } else if let Some(page) = s.back_target() {
         s.page = page;
     }
 }
@@ -865,49 +874,136 @@ fn preset(s: &mut State, k: usize) {
 }
 fn detail(page: usize, key: &str, name: &str, count: usize) -> El {
     tap(group(0, 1).h(58.).px(16.).gap(8.).fill(mint()), key, name)
-        .on_press(move |s: &mut State| {
-            s.previous_page = s.page;
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            tx.blur();
+            if page == 7 {
+                s.advanced_origin = s.page;
+            } else {
+                s.previous_page = s.page;
+            }
             s.page = page;
         })
         .child(label(name, 16., 600., ink()).grow(1.).shrink().wrap())
         .child(label(count.to_string(), 16., 600., pine()))
         .child(line(CHEVRON_RIGHT, pine()))
 }
-fn advanced_group(s: &State, heading: &str, rows: &[(&'static str, &'static str)]) -> El {
-    let site = s.selected;
-    col()
+fn search_field(s: &State) -> El {
+    let mut field = row()
         .w_full()
-        .gap(8.)
-        .child(label(heading, 17., 640., pine()))
+        .h(52.)
+        .pl(16.)
+        .radius(26.)
+        .fill(surface())
+        .border(1., soft())
+        .center_y()
+        .child(line(SEARCH, sub()))
         .child(
-            col()
-                .w_full()
-                .gap(4.)
-                .children(rows.iter().copied().enumerate().map(|(k, (key, name))| {
-                    let on = s.filters[site].advanced.contains(key);
-                    group(k, rows.len())
-                        .px(16.)
-                        .gap(10.)
-                        .h(60.)
-                        .key(format!("advanced-{key}"))
-                        .label(name)
-                        .role("switch")
-                        .hit()
-                        .checked(on)
-                        .focusable(true)
-                        .hover(ink().alpha(0.05))
-                        .on_press(move |s: &mut State| {
-                            let fields = &mut s.filters[site].advanced;
-                            if !fields.remove(key) {
-                                fields.insert(key.into());
-                            }
-                            s.save();
-                        })
-                        .child(label(name, 16., 540., ink()).grow(1.).shrink().wrap())
-                        .child(knob(format!("toggle-{key}"), on))
-                })),
-        )
+            rune::text_input(&s.filter_query, TextStyle::new(16., 480.))
+                .key("filter-search")
+                .label(format!("Search {} filters", SITES[s.selected]))
+                .placeholder("Search filters", sub())
+                .color(ink())
+                .grow(1.)
+                .shrink()
+                .h(50.)
+                .padding(12.)
+                .on_edit(|s: &mut State| &mut s.filter_query)
+                .on_input_change(|s: &mut State, tx| {
+                    tx.scroll_to_instant(format!("page-{}", s.page), 0., 0.);
+                })
+                .on_submit(|_: &mut State, tx| tx.blur()),
+        );
+    if !s.filter_query.text.is_empty() {
+        field = field.child(
+            tap(
+                el().size(48., 48.).center().radius(24.),
+                "clear-search",
+                "Clear search",
+            )
+            .on_press(clear_search)
+            .child(line(X, ink())),
+        );
+    }
+    field
 }
+
+// Both the normal view and search bind directly to the same option.
+enum Binding {
+    Standard(usize, bool, fn(&mut crate::Options)),
+    Advanced(&'static str),
+}
+struct Filter {
+    name: &'static str,
+    aliases: &'static str,
+    binding: Binding,
+}
+type Section = (&'static str, Vec<Filter>);
+
+fn matches_filter(query: &str, heading: &str, name: &str, aliases: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let terms = format!("{name} {heading} {aliases}").to_ascii_lowercase();
+    let multi = query.split_whitespace().nth(1).is_some();
+    query.split_whitespace().all(|word| {
+        multi
+            && matches!(
+                word,
+                "disable" | "remove" | "hide" | "block" | "stop" | "turn" | "off"
+            )
+            || terms.contains(word)
+    })
+}
+
+fn switch_group(s: &State, heading: &str, rows: Vec<Filter>) -> El {
+    let site = s.selected;
+    let count = rows.len();
+    let mut panel = col().w_full().gap(8.);
+    if !heading.is_empty() {
+        panel = panel.child(label(heading, 17., 640., pine()).w_full().wrap());
+    }
+    panel.child(
+        col()
+            .w_full()
+            .gap(4.)
+            .children(rows.into_iter().enumerate().map(|(i, filter)| {
+                let (key, on) = match filter.binding {
+                    Binding::Standard(id, on, _) => (format!("filter-{site}-{id}"), on),
+                    Binding::Advanced(key) => (
+                        format!("advanced-{key}"),
+                        s.filters[site].advanced.contains(key),
+                    ),
+                };
+                let name = filter.name;
+                group(i, count)
+                    .px(16.)
+                    .gap(10.)
+                    .h(62.)
+                    .key(key.clone())
+                    .label(name)
+                    .role("switch")
+                    .hit()
+                    .checked(on)
+                    .focusable(true)
+                    .hover(ink().alpha(0.05))
+                    .on_press(move |s: &mut State| {
+                        let options = &mut s.filters[site];
+                        match filter.binding {
+                            Binding::Standard(_, _, toggle) => toggle(options),
+                            Binding::Advanced(key) => {
+                                if !options.advanced.remove(key) {
+                                    options.advanced.insert(key.into());
+                                }
+                            }
+                        }
+                        s.save();
+                    })
+                    .child(label(name, 16., 540., ink()).grow(1.).shrink().wrap())
+                    .child(knob(format!("knob-{key}"), on))
+            })),
+    )
+}
+
 fn knob(key: String, on: bool) -> El {
     el().size(52., 32.)
         .radius(16.)
@@ -945,59 +1041,71 @@ fn site_groups(site: usize) -> &'static [ControlGroup] {
         .map(Vec::as_slice)
         .unwrap_or_default()
 }
-fn advanced(s: &State) -> El {
-    let i = s.selected;
-    let mut page = col()
-        .w_full()
-        .gap(18.)
-        .child(label(SITES[i], 22., 630., ink()));
+fn advanced_sections(i: usize) -> Vec<Section> {
+    let mut sections = Vec::new();
+    let mut add = |heading: &'static str, rows: &[(&'static str, &'static str)]| {
+        let items = rows
+            .iter()
+            .map(|&(key, name)| Filter {
+                name,
+                aliases: match key {
+                    "suggestions" => "suggested recommendations recommended",
+                    "hide_images" => "photos pictures",
+                    "badges" => "alerts",
+                    "mute" => "silent audio sound",
+                    "clean_links" => "url trackers",
+                    "sponsored_market" => "sponsored",
+                    "youtube_join" => "join",
+                    "youtube_merch" => "merchandise shopping",
+                    _ => "",
+                },
+                binding: Binding::Advanced(key),
+            })
+            .collect();
+        sections.push((heading, items));
+    };
     if i == 3 {
-        page = page
-            .child(advanced_group(
-                s,
-                "Reels",
-                &[
-                    ("reels_rows", "Hide Reels in feed"),
-                    ("reels_tab", "Hide Reels tab"),
-                    ("reels_badge", "Hide Reels badge"),
-                ],
-            ))
-            .child(advanced_group(
-                s,
-                "Tabs to hide",
-                &[
-                    ("watch_tab", "Watch"),
-                    ("marketplace_tab", "Marketplace"),
-                    ("groups_tab", "Groups"),
-                    ("gaming_tab", "Gaming"),
-                    ("friends_tab", "Friends"),
-                    ("notifications_tab", "Notifications"),
-                ],
-            ))
-            .child(advanced_group(
-                s,
-                "Facebook suggestions to hide",
-                &[
-                    ("memories", "Memories"),
-                    ("people", "People you may know"),
-                    ("suggested_groups", "Suggested groups"),
-                    ("suggested_pages", "Suggested pages"),
-                    ("surveys", "Polls and surveys"),
-                    ("birthdays", "Birthdays"),
-                    ("sponsored_market", "Marketplace ads"),
-                ],
-            ))
-            .child(advanced_group(
-                s,
-                "Facebook controls to hide",
-                &[
-                    ("composer", "Post composer"),
-                    ("contacts", "Chat sidebar"),
-                    ("share", "Share buttons"),
-                    ("reactions", "Reaction buttons"),
-                    ("comments_box", "Comment box"),
-                ],
-            ));
+        add(
+            "Reels",
+            &[
+                ("reels_rows", "Hide Reels in feed"),
+                ("reels_tab", "Hide Reels tab"),
+                ("reels_badge", "Hide Reels badge"),
+            ],
+        );
+        add(
+            "Tabs to hide",
+            &[
+                ("watch_tab", "Watch"),
+                ("marketplace_tab", "Marketplace"),
+                ("groups_tab", "Groups"),
+                ("gaming_tab", "Gaming"),
+                ("friends_tab", "Friends"),
+                ("notifications_tab", "Notifications"),
+            ],
+        );
+        add(
+            "Facebook suggestions to hide",
+            &[
+                ("memories", "Memories"),
+                ("people", "People you may know"),
+                ("suggested_groups", "Suggested groups"),
+                ("suggested_pages", "Suggested pages"),
+                ("surveys", "Polls and surveys"),
+                ("birthdays", "Birthdays"),
+                ("sponsored_market", "Marketplace ads"),
+            ],
+        );
+        add(
+            "Facebook controls to hide",
+            &[
+                ("composer", "Post composer"),
+                ("contacts", "Chat sidebar"),
+                ("share", "Share buttons"),
+                ("reactions", "Reaction buttons"),
+                ("comments_box", "Comment box"),
+            ],
+        );
     }
 
     for group in site_groups(i) {
@@ -1006,32 +1114,29 @@ fn advanced(s: &State) -> El {
             .iter()
             .map(|v| (v.key.as_str(), v.label.as_str()))
             .collect();
-        page = page.child(advanced_group(s, &group.title, &switches));
+        add(&group.title, &switches);
     }
     if i >= 8 {
-        return page
-            .child(advanced_group(
-                s,
-                "Chats",
-                &[
-                    ("suggestions", "Hide suggested chats"),
-                    ("badges", "Hide notification badges"),
-                    ("clean_links", "Clean tracking from links"),
-                ],
-            ))
-            .child(advanced_group(
-                s,
-                "Media",
-                &[
-                    ("mute", "Start videos muted"),
-                    ("no_loop", "Stop video loops"),
-                    ("hide_images", "Hide images"),
-                    ("hide_video", "Hide videos"),
-                ],
-            ));
+        add(
+            "Chats",
+            &[
+                ("suggestions", "Hide suggested chats"),
+                ("badges", "Hide notification badges"),
+                ("clean_links", "Clean tracking from links"),
+            ],
+        );
+        add(
+            "Media",
+            &[
+                ("mute", "Start videos muted"),
+                ("no_loop", "Stop video loops"),
+                ("hide_images", "Hide images"),
+                ("hide_video", "Hide videos"),
+            ],
+        );
+        return sections;
     }
-    page.child(advanced_group(
-        s,
+    add(
         "Discovery",
         &[
             ("suggestions", "Hide suggestions"),
@@ -1039,9 +1144,8 @@ fn advanced(s: &State) -> El {
             ("live", "Hide live streams"),
             ("shopping", "Hide shopping promotions"),
         ],
-    ))
-    .child(advanced_group(
-        s,
+    );
+    add(
         "Media",
         &[
             ("mute", "Start videos muted"),
@@ -1049,16 +1153,16 @@ fn advanced(s: &State) -> El {
             ("hide_images", "Hide post images"),
             ("hide_video", "Hide videos"),
         ],
-    ))
-    .child(advanced_group(
-        s,
+    );
+    add(
         "Actions",
         &[
             ("confirm_like", "Confirm likes"),
             ("confirm_follow", "Confirm follows"),
             ("clean_links", "Clean tracking from links"),
         ],
-    ))
+    );
+    sections
 }
 fn timer(s: &State) -> El {
     col()
@@ -1081,7 +1185,7 @@ fn timer(s: &State) -> El {
             .wrap(),
         )
 }
-fn filters(s: &State) -> El {
+fn standard_sections(s: &State, android: bool) -> Vec<Section> {
     let site = s.selected;
     let f = &s.filters[site];
     let short = [
@@ -1107,100 +1211,327 @@ fn filters(s: &State) -> El {
         "Hide stories",
     ][site];
     macro_rules! switch {
-        ($field:ident,$name:expr,$id:expr,$index:expr,$count:expr) => {{
-            let on = f.$field;
-            group($index, $count)
-                .px(16.)
-                .gap(10.)
-                .h(62.)
-                .key(format!("filter-{site}-{}", $id))
-                .label($name)
-                .role("switch")
-                .hit()
-                .checked(on)
-                .focusable(true)
-                .hover(ink().alpha(0.05))
-                .on_press(move |s: &mut State| {
-                    s.filters[site].$field = !on;
-                    s.save();
-                })
-                .child(label($name, 16., 540., ink()).grow(1.).shrink().wrap())
-                .child(knob(format!("knob-{site}-{}", $id), on))
-        }};
+        ($field:ident, $name:expr, $id:expr, $aliases:expr) => {
+            Filter {
+                name: $name,
+                aliases: $aliases,
+                binding: Binding::Standard($id, f.$field, |options| {
+                    options.$field = !options.$field
+                }),
+            }
+        };
+    }
+    let mut adblock = vec![switch!(
+        ads,
+        if android {
+            "Adblock"
+        } else {
+            "Hide sponsored posts"
+        },
+        3,
+        "adblock ads sponsored posts promotions advertisements tracking"
+    )];
+    if android && f.ads {
+        adblock.push(switch!(
+            cosmetic,
+            "Cosmetic filtering",
+            11,
+            "adblock ads elements"
+        ));
+    }
+    let mut sections = vec![
+        ("", vec![switch!(paused, "Pause all filters", 10, "resume")]),
+        ("", adblock),
+    ];
+    let autoplay = switch!(autoplay, "Stop autoplay", 7, "auto play");
+    let compact = switch!(compact, "Shrink media", 9, "compact small");
+    let gray = switch!(
+        gray,
+        "Grayscale",
+        2,
+        "grey greyscale black white monochrome"
+    );
+    let stories = switch!(
+        stories,
+        stories,
+        6,
+        match site {
+            0 | 3 | 6 | 8 => "story",
+            1 => "recommendations suggested",
+            _ => "",
+        }
+    );
+    if site == 8 {
+        sections.push((
+            "Chats and media",
+            vec![
+                stories,
+                switch!(nav, "Hide discovery links", 8, "navigation"),
+                autoplay,
+                compact,
+                gray,
+            ],
+        ));
+    } else {
+        sections.push((
+            "Feeds and video",
+            vec![
+                switch!(
+                    short,
+                    short,
+                    0,
+                    match site {
+                        0 | 1 | 3 | 6 => "short videos clips",
+                        _ => "",
+                    }
+                ),
+                switch!(feed, "Hide home feed", 1, "timeline"),
+                stories,
+                autoplay,
+            ],
+        ));
+        sections.push((
+            "Posts and reactions",
+            vec![
+                switch!(comments, "Hide comments", 4, "replies"),
+                switch!(
+                    counts,
+                    "Hide engagement counts",
+                    5,
+                    "likes views votes shares"
+                ),
+            ],
+        ));
+        sections.push((
+            "Appearance",
+            vec![
+                switch!(nav, "Hide navigation", 8, "tabs menu"),
+                compact,
+                gray,
+            ],
+        ));
+    }
+    if android && site == 1 {
+        sections.push((
+            "Playback",
+            vec![
+                switch!(
+                    auto_pip,
+                    "Picture-in-picture on Home",
+                    12,
+                    "pip picture in picture"
+                ),
+                switch!(background_play, "Play in background", 13, "audio"),
+            ],
+        ));
+    }
+    sections
+}
+
+fn filters(s: &State) -> El {
+    let site = s.selected;
+    let f = &s.filters[site];
+    let query = s.filter_query.text.trim().to_ascii_lowercase();
+    let searching = !query.is_empty();
+    let mut sections = Vec::new();
+    let mut panel = col().w_full().gap(12.);
+    if s.page == 7 && !searching {
+        panel = panel.child(label(SITES[site], 22., 630., ink()));
+    }
+    if f.paused {
+        panel = panel.child(
+            label(
+                "Filters paused. Resume to apply changes.",
+                15.,
+                560.,
+                pine(),
+            )
+            .w_full()
+            .wrap(),
+        );
     }
     let heading = |t: &str| label(t, 16., 650., pine());
-    let count = f.custom.lines().filter(|x| !x.trim().is_empty()).count();
-    let panel = col()
-        .w_full()
-        .gap(12.)
-        .child(switch!(paused, "Pause all filters", 10, 0, 1));
-    let panel = if cfg!(target_os = "android") {
-        let mut controls =
-            col()
-                .w_full()
-                .gap(4.)
-                .child(switch!(ads, "Adblock", 3, 0, if f.ads { 2 } else { 1 }));
-        if f.ads {
-            controls = controls.child(switch!(cosmetic, "Cosmetic filtering", 11, 1, 2));
+    if searching || s.page != 7 {
+        let mut standard = standard_sections(s, cfg!(target_os = "android"));
+        if !searching {
+            for (heading, items) in standard.drain(..2) {
+                panel = panel.child(switch_group(s, heading, items));
+            }
+            panel = panel.child(detail(7, "advanced", "Advanced filters", f.advanced.len()));
+            panel = site_preferences(s, panel);
         }
-        panel.child(controls)
-    } else {
-        panel.child(switch!(ads, "Hide sponsored posts", 3, 0, 1))
-    };
-    let panel = panel
-        .child(detail(7, "advanced", "Advanced filters", f.advanced.len()))
-        .child(heading("Open to"))
-        .child(landing(s))
-        .child(
-            tap(
-                row()
-                    .w_full()
-                    .h(48.)
-                    .px(14.)
-                    .center_y()
-                    .radius(18.)
-                    .fill(soft()),
-                "edit-destination",
-                "Set custom page",
+        sections.extend(standard);
+    }
+    if searching || s.page == 7 {
+        sections.extend(advanced_sections(site));
+    }
+
+    let mut found = false;
+    let needs_adblock = cfg!(target_os = "android")
+        && !f.ads
+        && searching
+        && matches_filter(&query, "", "Cosmetic filtering", "elements");
+    for (heading, mut items) in sections {
+        items.retain(|item| {
+            let matches = matches_filter(&query, heading, item.name, item.aliases);
+            found |= matches;
+            matches
+                || (f.paused && matches!(item.binding, Binding::Standard(10, _, _)))
+                || (needs_adblock && matches!(item.binding, Binding::Standard(3, _, _)))
+        });
+        if !items.is_empty() {
+            panel = panel.child(switch_group(s, heading, items));
+        }
+    }
+    if needs_adblock {
+        found = true;
+        panel = panel.child(
+            label(
+                "Turn on Adblock to use cosmetic filtering.",
+                15.,
+                500.,
+                sub(),
             )
-            .on_press(move |s: &mut State| edit_start(s, site))
-            .child(
-                label(
-                    if f.start_path.is_empty() {
-                        "Custom page"
-                    } else {
-                        &f.start_path
-                    },
-                    15.,
-                    540.,
-                    ink(),
-                )
-                .single_line()
-                .truncate_fade()
-                .grow(1.)
-                .shrink(),
-            )
-            .child(line(CHEVRON_RIGHT, pine())),
+            .w_full()
+            .wrap(),
         );
+    }
+    if searching || s.page != 7 {
+        for (page, key, name, aliases, value) in [
+            (
+                6,
+                "mute-list",
+                "Muted words and accounts",
+                "keyword phrases",
+                &f.muted,
+            ),
+            (
+                5,
+                "custom",
+                "Custom rules",
+                "css selector adblock",
+                &f.custom,
+            ),
+        ] {
+            if (page != 6 || site != 8) && matches_filter(&query, "", name, aliases) {
+                found = true;
+                let count = value.lines().filter(|x| !x.trim().is_empty()).count();
+                panel = panel.child(detail(page, key, name, count));
+            }
+        }
+    }
+    if !searching && s.page == 3 {
+        panel = panel.child(timer(s));
+    }
+    if searching || s.page != 7 {
+        if matches_filter(&query, "", "Playback speed", "video") {
+            found = true;
+            panel =
+                panel
+                    .child(heading("Playback speed"))
+                    .child(row().w_full().gap(4.).children(
+                        [75, 100, 125, 150, 200].into_iter().map(|v| {
+                            choice(
+                                format!("speed-{v}"),
+                                &format!("{}×", v as f32 / 100.),
+                                f.speed == v,
+                            )
+                            .on_press(move |s: &mut State| {
+                                s.filters[site].speed = v;
+                                s.save();
+                            })
+                        }),
+                    ));
+        }
+        if matches_filter(&query, "", "Apply a preset", "focus lighter reset") {
+            found = true;
+            panel = panel.child(heading("Apply a preset"))
+                .child(label("Presets replace switches and playback speed. Your start page, muted words and rules stay the same.", 14.,450.,sub()).w_full().wrap())
+                .child(row().w_full().gap(5.).children(["Focus","Lighter","Reset"].into_iter().enumerate().map(|(k,name)|{
+                    choice(format!("preset-{k}"),name,*f==preset_options(f,k)).on_press(move|s:&mut State|preset(s,k))
+                })));
+        }
+    }
+    if searching && !found {
+        panel = panel.child(
+            label(
+                "No matching filters. Try a different word.",
+                16.,
+                500.,
+                sub(),
+            )
+            .key("no-filters")
+            .w_full()
+            .wrap(),
+        );
+    }
+    panel
+}
+
+fn site_preferences(s: &State, panel: El) -> El {
+    let site = s.selected;
+    let f = &s.filters[site];
+    let heading = |t: &str| label(t, 16., 650., pine());
+    let panel = panel.child(heading("Open to")).child(landing(s)).child(
+        tap(
+            row()
+                .w_full()
+                .h(48.)
+                .px(14.)
+                .center_y()
+                .radius(18.)
+                .fill(soft()),
+            "edit-destination",
+            "Set custom page",
+        )
+        .on_press(move |s: &mut State| edit_start(s, site))
+        .child(
+            label(
+                if f.start_path.is_empty() {
+                    "Custom page"
+                } else {
+                    &f.start_path
+                },
+                15.,
+                540.,
+                ink(),
+            )
+            .single_line()
+            .truncate_fade()
+            .grow(1.)
+            .shrink(),
+        )
+        .child(line(CHEVRON_RIGHT, pine())),
+    );
     #[cfg(target_os = "android")]
-    let panel = if site < 8 {
-        panel
-            .child(heading("Feed layout"))
-            .child(row().w_full().gap(5.).children(
-                ["Website", "Reader"].into_iter().enumerate().map(|(i, name)| {
-                    let reader = i == 1;
-                    choice(format!("layout-{i}"), name, f.reader == reader).on_press(
-                        move |s: &mut State| {
-                            s.filters[site].reader = reader;
-                            s.save();
-                        },
-                    )
-                }),
-            ))
-            .child(label("Reader shows a text list of posts. Open a post to use the website.", 14., 450., sub()).w_full().wrap())
-    } else {
-        panel
-    };
+    let panel =
+        if site < 8 {
+            panel
+                .child(heading("Feed layout"))
+                .child(
+                    row().w_full().gap(5.).children(
+                        ["Website", "Reader"]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, name)| {
+                                let reader = i == 1;
+                                choice(format!("layout-{i}"), name, f.reader == reader).on_press(
+                                    move |s: &mut State| {
+                                        s.filters[site].reader = reader;
+                                        s.save();
+                                    },
+                                )
+                            }),
+                    ),
+                )
+                .child(
+                    label("Reader simplifies posts and media.", 14., 450., sub())
+                        .w_full()
+                        .wrap(),
+                )
+        } else {
+            panel
+        };
     #[cfg(target_os = "android")]
     let panel = panel.child(heading("Website colors")).child(
         row().w_full().gap(5.).children(
@@ -1217,78 +1548,7 @@ fn filters(s: &State) -> El {
                 }),
         ),
     );
-    let panel = if site >= 8 {
-        panel.child(heading("Chats and media")).child(
-            col()
-                .w_full()
-                .gap(4.)
-                .child(switch!(stories, stories, 6, 0, 5))
-                .child(switch!(nav, "Hide discovery links", 8, 1, 5))
-                .child(switch!(autoplay, "Stop autoplay", 7, 2, 5))
-                .child(switch!(compact, "Shrink media", 9, 3, 5))
-                .child(switch!(gray, "Grayscale", 2, 4, 5)),
-        )
-    } else {
-        let muted = f.muted.lines().filter(|x| !x.trim().is_empty()).count();
-        panel
-            .child(heading("Feeds and video"))
-            .child(
-                col()
-                    .w_full()
-                    .gap(4.)
-                    .child(switch!(short, short, 0, 0, 4))
-                    .child(switch!(feed, "Hide home feed", 1, 1, 4))
-                    .child(switch!(stories, stories, 6, 2, 4))
-                    .child(switch!(autoplay, "Stop autoplay", 7, 3, 4)),
-            )
-            .child(detail(6, "mute-list", "Muted words and accounts", muted))
-            .child(heading("Posts and reactions"))
-            .child(
-                col()
-                    .w_full()
-                    .gap(4.)
-                    .child(switch!(comments, "Hide comments", 4, 0, 2))
-                    .child(switch!(counts, "Hide engagement counts", 5, 1, 2)),
-            )
-            .child(heading("Appearance"))
-            .child(
-                col()
-                    .w_full()
-                    .gap(4.)
-                    .child(switch!(nav, "Hide navigation", 8, 0, 3))
-                    .child(switch!(compact, "Shrink media", 9, 1, 3))
-                    .child(switch!(gray, "Grayscale", 2, 2, 3)),
-            )
-    };
-    let panel = if cfg!(target_os = "android") && site == 1 {
-        panel
-            .child(heading("Playback"))
-            .child(
-                col()
-                    .w_full()
-                    .gap(4.)
-                    .child(switch!(auto_pip, "Picture-in-picture on Home", 12, 0, 2))
-                    .child(switch!(background_play, "Play in background", 10, 1, 2)),
-            )
-    } else {
-        panel
-    };
-    let panel = if s.page == 3 {
-        panel.child(timer(s))
-    } else {
-        panel
-    };
-    panel.child(detail(5,"custom","Custom rules",count))
-        .child(heading("Playback speed"))
-        .child(row().w_full().gap(4.).children([75,100,125,150,200].into_iter().map(|v|{
-            choice(format!("speed-{v}"),&format!("{}×",v as f32/100.),f.speed==v)
-              .on_press(move|s:&mut State|{s.filters[site].speed=v;s.save();})
-        })))
-        .child(heading("Apply a preset"))
-        .child(label("Replaces filter switches and playback speed. Keeps your destination, muted words and custom rules.",14.,450.,sub()).w_full().wrap())
-        .child(row().w_full().gap(5.).children(["Focus","Lighter","Reset"].into_iter().enumerate().map(|(k,name)|{
-            choice(format!("preset-{k}"),name,*f==preset_options(f,k)).on_press(move|s:&mut State|preset(s,k))
-        })))
+    panel
 }
 fn custom(s: &State, pad: f32, keyboard: bool) -> El {
     let i = s.selected;
@@ -1617,7 +1877,15 @@ fn session_button(s: &State, pad: f32) -> El {
             key,
             &name,
         )
-        .on_press(move |s: &mut State| if running { s.stop() } else { s.start() })
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            if running {
+                s.stop()
+            } else {
+                tx.blur();
+                clear_search(s, tx);
+                s.start();
+            }
+        })
         .child(label(name, 18., 620., on_accent())),
     )
 }
@@ -1781,6 +2049,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         body = body.pt(20.).child(header(s));
         root
     };
+    let root = if matches!(s.page, 3 | 7 | 8) {
+        root.child(col().w_full().px(padding).pb(12.).child(search_field(s)))
+    } else {
+        root
+    };
     if !s.error.is_empty() {
         body = body.child(label(&s.error, 15., 550., error()).w_full().wrap());
     }
@@ -1788,8 +2061,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         0 => home(s, width, cx.is_reduced_motion()),
         1 => activity(s),
         2 => settings(s),
-        7 => advanced(s),
-        8 => filters(s),
+        7 | 8 => filters(s),
+        3 if !s.filter_query.text.trim().is_empty() => filters(s),
         9 => visibility(s),
         10 => appearance(s, cx.system_dark()),
         11 => start_picker(s),
@@ -1807,7 +2080,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             })
             .child(body),
     );
-    if s.page >= 7 {
+    if s.page >= 7 || (s.page == 3 && keyboard > 0.) {
         root
     } else if s.page < 3 {
         root.child(nav(s))
@@ -2092,6 +2365,156 @@ mod tests {
         };
         assert_eq!(state.filters[3], expected);
         assert_eq!(state.filters[0], crate::Options::default());
+    }
+
+    fn press(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+    }
+
+    fn search(rt: &mut Runtime<State>, query: &str) {
+        press(rt, "filter-search");
+        assert!(rt.has_focus());
+        rt.paste(query);
+        rt.frame(1. / 60.);
+        assert_eq!(rt.state.filter_query.text, query);
+    }
+
+    #[test]
+    fn search_from_settings_opens_the_selected_site() {
+        let mut rt = mobile(2);
+        press(&mut rt, "select-1");
+        for _ in 0..40 {
+            rt.frame(1. / 60.);
+        }
+        assert_eq!((rt.state.page, rt.state.selected), (8, 1));
+        search(&mut rt, "disable shorts");
+        press(&mut rt, "filter-1-0");
+        assert!(!rt.state.filters[1].short);
+        press(&mut rt, "back");
+        press(&mut rt, "back");
+        assert_eq!(rt.state.page, 2);
+    }
+
+    #[test]
+    fn search_shorts_toggles_the_saved_youtube_option() {
+        let mut rt = mobile(8);
+        rt.state.selected = 1;
+        rt.frame(1. / 60.);
+        search(&mut rt, "shorts");
+        rt.set_keyboard_inset(320.);
+        for _ in 0..20 {
+            rt.frame(1. / 60.);
+        }
+        assert!(rt.find("advanced").is_none());
+        assert!(rt.find("filter-1-1").is_none());
+        let (_, y) = rt.find("filter-1-0").unwrap();
+        assert!(y < 408., "Shorts switch y={y}");
+        press(&mut rt, "filter-1-0");
+        assert!(!rt.state.filters[1].short);
+        assert!(rt.state.filters[0].short);
+        let saved = serde_json::to_vec(&rt.state).unwrap();
+        let restored: State = serde_json::from_slice(&saved).unwrap();
+        assert!(restored.filter_query.text.is_empty());
+        assert!(!restored.filters[1].short);
+        press(&mut rt, "clear-search");
+        assert!(rt.find("advanced").is_some());
+        assert!(rt.find("clear-search").is_none());
+        assert!(rt.state.filter_query.text.is_empty());
+    }
+
+    #[test]
+    fn search_reels_combines_basic_and_advanced_and_back_clears_first() {
+        let mut rt = mobile(3);
+        rt.state.selected = 3;
+        rt.frame(1. / 60.);
+        search(&mut rt, "reels");
+        assert!(rt.find("advanced-reels_rows").is_some());
+        assert!(rt.find("advanced-reels_badge").is_some());
+        press(&mut rt, "advanced-reels_tab");
+        assert!(rt.state.filters[3].advanced.contains("reels_tab"));
+        assert!(rt.state.filters[3].short);
+        press(&mut rt, "filter-3-0");
+        assert!(!rt.state.filters[3].short);
+        assert!(rt.back_gesture(rune::BackGestureEvent::Committed));
+        rt.frame(1. / 60.);
+        assert_eq!(rt.state.page, 3);
+        assert!(rt.state.filter_query.text.is_empty());
+        assert!(rt.find("advanced-reels_tab").is_none());
+        press(&mut rt, "advanced");
+        search(&mut rt, "reels tab");
+        assert!(rt.find("filter-3-0").is_none());
+        press(&mut rt, "advanced-reels_tab");
+        assert!(!rt.state.filters[3].advanced.contains("reels_tab"));
+        press(&mut rt, "back");
+        assert_eq!(rt.state.page, 7);
+        press(&mut rt, "back");
+        assert_eq!(rt.state.page, 3);
+    }
+
+    #[test]
+    fn search_keeps_site_scope_and_editor_navigation() {
+        let mut rt = mobile(8);
+        search(&mut rt, "shorts");
+        assert!(rt.find("no-filters").is_some());
+        press(&mut rt, "clear-search");
+        press(&mut rt, "advanced");
+        search(&mut rt, "css");
+        press(&mut rt, "custom");
+        assert_eq!(rt.state.page, 5);
+        press(&mut rt, "back");
+        assert_eq!(rt.state.page, 7);
+        assert_eq!(rt.state.filter_query.text, "css");
+        press(&mut rt, "back");
+        press(&mut rt, "back");
+        assert_eq!(rt.state.page, 8);
+        search(&mut rt, "sponsored");
+        press(&mut rt, "filter-0-3");
+        assert!(!rt.state.filters[0].ads);
+    }
+
+    #[test]
+    fn paused_filters_can_be_resumed_from_search() {
+        let mut rt = mobile(8);
+        press(&mut rt, "filter-0-10");
+        assert!(rt.state.filters[0].paused);
+        search(&mut rt, "story");
+        press(&mut rt, "filter-0-6");
+        assert!(rt.state.filters[0].stories);
+        assert!(rt.state.filters[0].paused);
+        press(&mut rt, "filter-0-10");
+        assert!(!rt.state.filters[0].paused);
+        assert!(rt.find("filter-0-10").is_none());
+        assert!(rt.state.filters[0].stories);
+    }
+
+    #[test]
+    fn all_filter_names_are_searchable_and_keys_are_distinct_per_site() {
+        let mut s = State::default();
+        for site in 0..SITES.len() {
+            s.selected = site;
+            let mut keys = std::collections::BTreeSet::new();
+            for (heading, items) in standard_sections(&s, true)
+                .into_iter()
+                .chain(advanced_sections(site))
+            {
+                for item in items {
+                    assert!(matches_filter(
+                        &item.name.to_ascii_lowercase(),
+                        heading,
+                        item.name,
+                        item.aliases
+                    ));
+                    let key = match item.binding {
+                        Binding::Standard(id, _, _) => format!("filter-{site}-{id}"),
+                        Binding::Advanced(key) => format!("advanced-{key}"),
+                    };
+                    assert!(keys.insert(key.clone()), "{} {key}", SITES[site]);
+                }
+            }
+        }
     }
 
     #[test]

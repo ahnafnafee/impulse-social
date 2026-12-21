@@ -80,7 +80,7 @@
         { "key": "youtube_info", "label": "Info cards", "css": ".ytp-cards-button, .ytp-cards-teaser" },
         { "key": "youtube_watermark", "label": "Channel watermark", "css": ".ytp-watermark" },
         { "key": "youtube_next", "label": "Next video button", "css": ".ytp-next-button, button[aria-label=\"Next video\" i]" },
-        { "key": "youtube_chat", "label": "Live chat", "css": "ytd-live-chat-frame, ytm-live-chat-frame, #chat-container" }
+        { "key": "youtube_chat", "label": "Live chat", "css": "ytd-live-chat-frame, ytm-live-chat-frame, ytm-live-chat-renderer, ytm-live-chat-message-renderer, #chat-container, #chat:has(iframe)" }
       ]
     },
     {
@@ -96,11 +96,11 @@
     {
       "title": "Feed items to hide",
       "items": [
-        { "key": "youtube_mixes", "label": "Mix playlists", "css": "ytd-radio-renderer, ytm-radio-renderer, ytd-rich-item-renderer:has(a[href*=\"list=RD\"])" },
+        { "key": "youtube_mixes", "label": "Mix playlists", "css": "ytd-radio-renderer, ytm-radio-renderer, :is(ytd-rich-item-renderer,ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,yt-lockup-view-model):has(a[href*=\"list=RD\"])" },
         { "key": "youtube_posts", "label": "Community posts", "css": "ytd-backstage-post-thread-renderer, ytd-post-renderer, ytm-backstage-post-thread-renderer" },
-        { "key": "youtube_upcoming", "label": "Upcoming streams", "css": "ytd-rich-item-renderer:has([overlay-style=\"UPCOMING\"]), ytd-upcoming-event-data-renderer" },
-        { "key": "youtube_chips", "label": "Topic chips", "css": "ytd-feed-filter-chip-bar-renderer, ytm-feed-filter-chip-bar-renderer" },
-        { "key": "youtube_watched", "label": "Previously watched videos", "css": ":is(ytd-rich-item-renderer,ytd-video-renderer,ytm-video-with-context-renderer):has(:is(ytd-thumbnail-overlay-resume-playback-renderer,yt-thumbnail-overlay-progress-bar-view-model))" }
+        { "key": "youtube_upcoming", "label": "Upcoming streams", "css": ":is(ytd-rich-item-renderer,ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,yt-lockup-view-model):has([overlay-style=\"UPCOMING\"],[aria-label=\"Upcoming\" i]), ytd-upcoming-event-data-renderer" },
+        { "key": "youtube_chips", "label": "Topic chips", "css": "ytd-feed-filter-chip-bar-renderer, ytm-feed-filter-chip-bar-renderer, ytm-chip-cloud-renderer, yt-chip-cloud-renderer" },
+        { "key": "youtube_watched", "label": "Previously watched videos", "css": ":is(ytd-rich-item-renderer,ytd-video-renderer,ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,yt-lockup-view-model):has(:is(ytd-thumbnail-overlay-resume-playback-renderer,ytm-thumbnail-overlay-resume-playback-renderer,yt-thumbnail-overlay-progress-bar-view-model))" }
       ]
     }
   ],
@@ -139,12 +139,12 @@
     {
       "title": "Facebook extras to hide",
       "items": [
-        { "key": "facebook_meta_ai", "label": "Meta AI shortcuts", "css": "a[href^=\"/ai/\"],a[href*=\"meta.ai/\"][role=\"link\"], [aria-label^=\"Ask Meta AI\" i]" },
-        { "key": "facebook_create", "label": "Create menu", "css": "[role=\"banner\"] [aria-label=\"Create\" i]" },
-        { "key": "facebook_video_calls", "label": "Call buttons", "css": "[aria-label=\"Start a video call\" i], [aria-label=\"Start an audio call\" i]" },
-        { "key": "facebook_fundraisers", "label": "Fundraisers", "css": "a[href^=\"/fundraisers/\"], [data-pagelet*=\"Fundraiser\"]" },
-        { "key": "facebook_saved", "label": "Saved shortcut", "css": "[role=\"navigation\"] a[href^=\"/saved\"]" },
-        { "key": "facebook_climate", "label": "Weather panel", "css": "[data-pagelet*=\"Weather\"], [aria-label=\"Weather\" i]" }
+        { "key": "facebook_meta_ai", "label": "Meta AI shortcuts", "css": "a[href^=\"/ai/\"],a[href*=\"facebook.com/ai/\"],a[href*=\"meta.ai/\"], [aria-label^=\"Ask Meta AI\" i], [aria-label=\"Meta AI\" i][role=\"button\"]" },
+        { "key": "facebook_create", "label": "Create menu", "css": ":is(header,nav,[role=\"banner\"],[role=\"navigation\"],[data-mcomponent=\"MTabBar\"]) :is([aria-label=\"Create\" i],[aria-label=\"Create menu\" i],a[href^=\"/create/\"])" },
+        { "key": "facebook_video_calls", "label": "Call buttons", "css": "[aria-label=\"Start a video call\" i], [aria-label=\"Start an audio call\" i], [aria-label=\"Start a voice call\" i], [aria-label=\"Video call\" i], [aria-label=\"Audio call\" i], [aria-label=\"Voice call\" i]" },
+        { "key": "facebook_fundraisers", "label": "Fundraisers", "css": "a[href^=\"/fundraisers\"],a[href*=\"facebook.com/fundraisers\"],[aria-label=\"Fundraisers\" i],[data-pagelet*=\"Fundraiser\"],[data-sigil*=\"fundraiser\"]" },
+        { "key": "facebook_saved", "label": "Saved shortcut", "css": ":is(nav,[role=\"navigation\"],[role=\"menu\"],[data-mcomponent=\"MTabBar\"]) :is(a[href^=\"/saved\"],a[href*=\"facebook.com/saved\"],[aria-label=\"Saved\" i]),[role=\"tab\"][aria-label=\"Saved\" i]" },
+        { "key": "facebook_climate", "label": "Weather panel", "css": "[data-pagelet*=\"Weather\"], [aria-label=\"Weather\" i], [data-sigil*=\"weather\"], [data-type=\"weather\"]" }
       ]
     }
   ],

@@ -40,6 +40,15 @@ internal class PlaybackView(context: Context) : WebView(context) {
         private set
     var started = false
         private set
+    // Even a muted PiP video without a foreground service is a visible page.
+    var pipVisible = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!started && windowVisibility != VISIBLE) {
+                super.onWindowVisibilityChanged(if (value) VISIBLE else windowVisibility)
+            }
+        }
     private val retire = Runnable { stopPlayback() }
 
     fun bindPlayback(background: Boolean, pip: YouTubePip?) {
@@ -86,12 +95,12 @@ internal class PlaybackView(context: Context) : WebView(context) {
             if (started) context.stopService(Intent(context, PlaybackService::class.java))
         }
         started = false
-        if (windowVisibility != VISIBLE) super.onWindowVisibilityChanged(windowVisibility)
+        if (!pipVisible && windowVisibility != VISIBLE) super.onWindowVisibilityChanged(windowVisibility)
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         // Chromium suspends the page when the Activity's window is hidden.
-        if (!started || visibility == VISIBLE) super.onWindowVisibilityChanged(visibility)
+        if ((!started && !pipVisible) || visibility == VISIBLE) super.onWindowVisibilityChanged(visibility)
     }
 }
 
@@ -124,7 +133,10 @@ class PlaybackService : Service() {
         web.evaluateJavascript("""
             if (window.impulsePlayback) {
                 const media = Array.from(document.querySelectorAll("video,audio"));
-                if ("$action" === "pause") media.forEach(m => m.pause());
+                if ("$action" === "pause") {
+                    window.__impulsePip?.("cancel");
+                    media.forEach(m => m.pause());
+                }
                 else {
                     const player = document.querySelector("video.html5-main-video") || media[0];
                     if (player && window.__impulseResume) window.__impulseResume(player);

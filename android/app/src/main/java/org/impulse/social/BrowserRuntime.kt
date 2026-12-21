@@ -20,6 +20,7 @@ internal object BrowserRuntime {
         private fun read(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
         val source = read("filter.js")
         val reader by lazy { read("reader.js") }
+        val readerPlayer by lazy { read("reader-player.js") }
         val darkReader by lazy { read("darkreader/darkreader.js") }
         val webContrast by lazy { read("web-contrast.css") }
         private val controls = JSONObject(read("controls.json"))

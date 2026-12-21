@@ -11,10 +11,10 @@ function androidScript(file, name) {
 }
 
 const reader = readFileSync(require.resolve("../android/app/src/main/assets/reader.js"), "utf8");
-function readCards(site, host, path, links, {hidden=false,blocked=false,chat=false,dialog=false,hideHome=false}={}) {
+function readCards(site, host, path, links, {hidden=false,blocked=false,chat=false,dialog=false,hideHome=false,hideShorts=false,...options}={}) {
     const window = {};
     window.top = window;
-    const visible = {closest:()=>null, getClientRects:()=>[{}]};
+    const visible = {closest:()=>null, getClientRects:()=>[{}],querySelector:()=>null,matches:()=>false};
     const text = {...visible,innerText:"Quiet morning"};
     const nodes = links.map(href=>({
         ...visible, matches:()=>false, querySelector:()=>null,
@@ -24,10 +24,11 @@ function readCards(site, host, path, links, {hidden=false,blocked=false,chat=fal
             /header a|h2 a|strong a/.test(q) ? [{...visible,innerText:"The author"}] :
             /title|headline|desc|message|span|h1|h2/.test(q) ? [text] : [],
     }));
-    const document = {querySelectorAll:q=>q.includes("password")?(dialog?[visible]:[]):nodes};
+    const document = {querySelectorAll:q=>q.includes("password")?(dialog?[visible]:[]):
+        q.startsWith("video[") || q.includes("shreddit-comment") ? [] : nodes};
     const run = runInNewContext("("+reader+")",{window, document, location:new URL("https://"+host+path),
         URL, getComputedStyle:()=>({visibility:"visible"})});
-    return run(site,false,hideHome,false);
+    return run(site,false,hideHome,hideShorts,options);
 }
 
 test("Reader keeps one same-origin link per post and drops tracking parameters", () => {
@@ -62,6 +63,119 @@ test("Reader yields to messages, sign-in, hidden posts, blocked feeds and detail
     assert.equal(readCards("YouTube","m.youtube.com","/watch?v=123",["/watch?v=other"]),null);
     assert.equal(readCards("Messenger","www.messenger.com","/",[]),null);
 });
+
+test("Reader validates Facebook post routes and normalizes mobile links", () => {
+    const root = "https://m.facebook.com";
+    const targets = ["/story.php?story_fbid=pfbid001&id=93","/permalink.php?story_fbid=11",
+        "/photo.php?fbid=1","/photo/?fbid=2","/watch/?v=3","/video.php?v=4",
+        "/reel/5","/reels/6/","/videos/7","/club/videos/8/","/groups/hike/posts/9/",
+        "/groups/12/permalink/10/","/club/posts/test","/club/photos/a.12/11/"];
+    const links = targets.map(path => "https://www.facebook.com"+path+(path.includes("?")?"&":"?")+"ref=feed");
+    const invalid = ["/story.php?id=2","/permalink.php?story_fbid=bad%26id%3D2","/photo/?fbid=",
+        "https://www.facebook.com.invalid/reel/12","http://m.facebook.com/reel/12","/messages/t/12"];
+    const {items} = readCards("Facebook","m.facebook.com","/",links.concat(invalid));
+    assert.deepEqual(Array.from(items, item => item.url),targets.map(path => root+path));
+    assert.equal(readCards("Facebook","m.facebook.com","/",links,{hideShorts:true}).items.length, targets.length-2);
+    assert.equal(readCards("Facebook","evil.com","/",links),null);
+});
+
+test("Reader respects Shorts and matches detail IDs after slug redirects", () => {
+    const youtube = hideShorts => readCards("YouTube","m.youtube.com","/",["/shorts/abc","/watch?v=video"],{hideShorts});
+    assert.equal(youtube(false).items.length,2);
+    assert.equal(youtube(true).items[0].url,"https://m.youtube.com/watch?v=video");
+    const detail = target => readCards("Reddit","www.reddit.com","/r/example/comments/abc/title/",["/comments/abc/"],{detail:true,target});
+    assert.equal(detail("/comments/abc/").detail,true);
+    assert.equal(detail("/comments/different/"),null);
+    assert.equal(detail("https://untrusted.invalid/comments/abc/"),null);
+});
+
+require("./chromium.cjs").browserTest("Reader extracts visible media and selected post details in a real DOM", `
+    let location;
+    const read = (${reader});
+    const check = (ok, reason) => { if (!ok) throw Error(reason); };
+    function scan(site, url, html, options = {}) {
+        location = new URL(url);
+        if (html) document.body.innerHTML = html;
+        return read(site, false, false, !!options.hideShorts, options);
+    }
+    const fb = 'https://m.facebook.com/';
+    const listing = scan('Facebook', fb,
+        '<div role="feed"><div><article data-sigil="story-div" data-ft=\\'{"top_level_post_id":1234567890123456789,"content_owner_id_new":"10"}\\'>' +
+        '<header><strong><a href="/garden/">Garden</a></strong><span data-sigil="m-feed-voice-subtitle">12 min</span></header>' +
+        '<div data-ad-preview="message">Winter garden</div><span aria-label="32 reactions">32 reactions</span>' +
+        '<img width="300" height="200" src="https://scontent.fbcdn.net/photo.jpg">' +
+        '<img width="300" height="200" src="https://untrusted.invalid/a.jpg">' +
+        '<div role="article" aria-label="Comment by Bea"><strong><a>Bea</a></strong><div dir="auto">Spring</div>' +
+        '<div role="article" aria-label="Reply by Jay"><strong><a>Jay</a></strong><div dir="auto">Summer</div></div></div></article></div>' +
+        '<div data-mcomponent="MContainer" data-type="post"><a href="/groups/1/posts/22/">1 h</a><div data-mcomponent="TextArea">A walk</div></div>' +
+        '<article data-impulse-muted><a href="/u/posts/31">31</a><p>Muted</p></article>' +
+        '<article style="display:none"><a href="/u/posts/32">32</a><p>Hidden</p></article>' +
+        '<article data-impulse-hidden><a href="/u/posts/33">33</a><p>Filtered</p></article>' +
+        '<article><span data-mcomponent="MText">Sponsored</span><a href="/u/posts/34">34</a><p>Paid</p></article>' +
+        '<div role="log"><article><a href="/u/posts/35">35</a><p>Private</p></article></div></div>');
+    check(listing.items.length === 2 && listing.items[1].title === 'A walk','Facebook feed ' + JSON.stringify(listing));
+    const first = listing.items[0];
+    check(first.url === fb+'story.php?story_fbid=1234567890123456789&id=10' && first.author === 'Garden' &&
+        first.meta === '12 min · 32 reactions' && first.images.length === 1, 'Story metadata ' + JSON.stringify(first));
+    const post = scan('Facebook',first.url,null,{detail:true,hideCounts:true});
+    check(post.comments.length === 2 && post.comments[1].depth === 1 && post.comments[1].body === 'Summer' &&
+        post.items[0].meta === '12 min','Facebook replies ' + JSON.stringify(post));
+    const noMedia = scan('Facebook',first.url,null,{detail:true,hideComments:true,hideImages:true});
+    check(!noMedia.items[0].images.length && !noMedia.comments.length,'Hidden comments or media leaked');
+
+    const reddit = scan('Reddit','https://www.reddit.com/r/android/comments/abc/title/',
+        '<article data-post-lite><h1 slot="title">A title</h1><a href="/r/android/" data-nameplate-type>Go to android</a><time>1h</time>' +
+        '<section slot="text-body">' + 'word '.repeat(280) + '</section>' +
+        '<div slot="post-media-container"><img width="300" height="220" src="https://preview.redd.it/a.jpg"></div>' +
+        '<div style="filter:blur(4px)"><img width="300" height="220" src="https://i.redd.it/b.jpg"></div></article>' +
+        '<details open><summary><a>Alex</a><time>1h</time></summary><div data-lite-comment-body>First</div>' +
+        '<details open><summary><a>Sam</a></summary><div data-lite-comment-body>Next</div></details></details>',
+        {detail:true,target:'/comments/abc/'});
+    check(reddit.items[0].author === 'r/android' && reddit.items[0].images.length === 1 && reddit.items[0].summary.length > 1000 &&
+        reddit.comments[1].depth === 1 && reddit.comments[0].author === 'Alex', 'Reddit lite ' + JSON.stringify(reddit));
+    const sensitive = scan('Reddit','https://www.reddit.com/',
+        '<shreddit-post nsfw permalink="/comments/a/"><h2>Post</h2><img src="https://i.redd.it/a.jpg" width="300" height="200"></shreddit-post>');
+    check(!sensitive.items[0].images.length,'Sensitive image');
+
+    const shorts = '<ytm-shorts-lockup-view-model-v2><a href="/shorts/123">' +
+        '<span class="shortsLockupViewModelHostOutsideMetadataTitle">A Short</span>' +
+        '</a></ytm-shorts-lockup-view-model-v2>';
+    check(scan('YouTube','https://m.youtube.com/',shorts).items.length === 1, 'Shorts enabled');
+    check(!scan('YouTube','https://m.youtube.com/',null,{hideShorts:true}).items.length, 'Shorts disabled');
+    const search = 'https://m.youtube.com/results?search_query=flowers';
+    function result(id, attrs, extra = '') {
+        return '<ytm-media-item><h3>Gardening</h3><a href="/watch?v='+id+'">Watch</a>' + extra +
+            '<yt-thumbnail-view-model><img width="200" height="100" '+attrs+'></yt-thumbnail-view-model></ytm-media-item>';
+    }
+    const lazy = 'data-thumb="https://i.ytimg.com/vi/example/hq720.jpg"';
+    const searchResults = scan('YouTube',search,result('good',lazy) + result('noThumb1234','') +
+        result('hidden',lazy+' hidden') + result('blurred',lazy+' style="filter:blur(5px)"') +
+        result('restricted',lazy,'<span aria-label="Age-restricted">18+</span>') +
+        result('clip',lazy,'<span overlay-style="SHORTS"></span>'),{hideShorts:true});
+    check(searchResults.items.length === 5 && searchResults.items[0].images.length === 1 &&
+        searchResults.items.slice(1).every(item => !item.images.length), 'YouTube lazy preview safety');
+    check(scan('YouTube',search,null,{hideImages:true}).items.every(item => !item.images.length), 'Thumbnails disabled');
+    const yt = 'https://m.youtube.com/watch?v=watch';
+    const video = scan('YouTube',yt,
+        '<ytm-watch style="display:block"><h1>Film</h1><video hidden></video><video id="main" poster="https://i.ytimg.com/vi/watch/1.jpg"></video>' +
+        '<div id="related"><video></video></div></ytm-watch>', {detail:true});
+    check(video.player && document.querySelector('video[data-impulse-reader-video]').id === 'main', 'Player');
+    check(!scan('YouTube',yt,null,{detail:true,hideVideo:true}).player &&
+        !document.querySelector('[data-impulse-reader-video]'),'Player disabled');
+    for (const [site,host,tag,target,title,cdn] of [
+        ['Instagram','instagram.com','article','/p/1/','<h1>Photo</h1>','cdninstagram.com'],
+        ['Threads','threads.net','article','/@a/post/2','<span dir="auto">Text</span>','cdninstagram.com'],
+        ['TikTok','tiktok.com','article','/@a/video/3','<h2>Dance</h2>','tiktokcdn.com'],
+        ['Pinterest','pinterest.com','div data-grid-item','/pin/4/','<h2>Idea</h2>','pinimg.com'],
+        ['Tumblr','tumblr.com','article','/artist/5','<p>Art</p>','media.tumblr.com']
+    ]) {
+        const page = 'https://www.' + host;
+        const result = scan(site,page+'/', '<'+tag+'><a href="'+target+'">Open post</a>'+title+
+            '<img width="200" height="200" src="https://img.'+cdn+'/a.jpg"></'+tag.split(' ')[0]+'>');
+        check(result.items[0]?.images.length === 1,site+' listing');
+        check(scan(site,page+target,null,{detail:true}).items.length === 1,site+' detail');
+    }
+`);
 
 test("Facebook tabs open the web inbox without intercepting other controls", () => {
     let click, target;

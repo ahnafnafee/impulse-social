@@ -6,15 +6,35 @@ function installFocus(options) {
     const installed = Symbol.for("impulse.social.filters");
     if (document[installed]) return;
     document[installed] = true;
+    // Mobile Facebook uses linkless tabs and MContainer/MText feed units.
+    // Keep tab matches scoped so a link to a group in an ordinary post survives.
+    const fbPost = 'article,[role="article"],[data-sigil~="story-div"],[data-testid="fbfeed_story"],' +
+        '[data-pagelet^="FeedUnit"],[data-ft*="top_level_post_id"],[data-ft*="mf_story_key"],' +
+        '[data-tracking-duration-id],[data-mcomponent="MContainer"][data-type="post"],[role="feed"]>div';
+    const fbNav = ':is(nav,[role="navigation"],[role="tablist"],[role="banner"],[data-mcomponent="MTabBar"],[data-sigil~="m-top-nav"])';
+    function tab(paths, labels) {
+        const links = paths.flatMap(path => ['a[href^="/' + path + '"]', 'a[href*="facebook.com/' + path + '"]']);
+        const names = labels.flatMap(label => ['[aria-label="' + label + '" i]', '[aria-label^="' + label + '," i]', '[title="' + label + '" i]']);
+        return ':is(' + fbNav + ' :is(' + [...links, ...names].join(',') + '),[role="tab"]:is(' + names.join(',') + '))';
+    }
+    const reelsTab = tab(["reel"], ["Reels"]);
+    const reelsRows = '[data-pagelet*="Reels"],[aria-label="Reels shelf" i],[data-sigil*="reels"],[data-type="reels"],' +
+        ':is(' + fbPost + '):has(a:is([href^="/reel/"],[href^="/reels/"],[href*="facebook.com/reel/"],[href*="facebook.com/reels/"]),[aria-label="Reels" i])';
+    const watchTab = tab(["watch", "video"], ["Watch", "Video", "Videos"]);
+    const marketTab = tab(["marketplace"], ["Marketplace"]);
+    const gamingTab = tab(["gaming"], ["Gaming"]);
+    const shortsLinks = 'a:is([href="/shorts"],[href^="/shorts/"],[href^="/shorts?"],[href*="youtube.com/shorts/"],[href$="/shorts"],[href$="/shorts/"])';
+    const youtubeVideo = 'ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer,ytd-compact-video-renderer,' +
+        'ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-video-renderer,yt-lockup-view-model';
     const selectors = {
         Instagram: {
             destinations: ["messages", "activity", "search"],
             suggestions: '[aria-label*="suggested" i], a[href^="/explore/people/"]',
-            clips: 'a[href^="/reel/"], a[href^="/reels/"], article:has(a[href^="/reel/"])',
+            clips: 'a[href^="/reel/"], a[href^="/reels/"], a[href*="instagram.com/reel/"], article:has(a[href^="/reel/"],a[href*="instagram.com/reel/"]), a:has(svg[aria-label="Reels" i])',
             ads: 'article:has([aria-label="Sponsored" i]), article:has(a[href*="/ads/about/"])',
             comments: 'article [aria-label="Comments" i], article ul ul, article textarea[aria-label*="comment" i]',
             counts: 'article a[href$="/liked_by/"], article [aria-label$=" likes" i], article [aria-label$=" views" i]',
-            stories: 'a[href^="/stories/"], [aria-label="Stories" i]',
+            stories: 'a[href^="/stories/"], a[href*="instagram.com/stories/"], [aria-label="Stories" i], [aria-label="Story tray" i]',
             storyPath: /^\/stories(\/|$)/,
             nav: 'a[href="/explore/"], a[href="/reels/"]',
             media: 'article img, article video',
@@ -24,46 +44,55 @@ function installFocus(options) {
         YouTube: {
             destinations: ["subscriptions", "Watch later", "history"],
             suggestions: '#related, ytd-watch-next-secondary-results-renderer, ytm-watch-next-secondary-results-renderer',
-            clips: 'ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts], ytd-rich-item-renderer:has(a[href^="/shorts/"]), ytm-shorts-lockup-view-model, a[href^="/shorts"]',
+            clips: 'ytd-reel-shelf-renderer,ytm-reel-shelf-renderer,ytd-reel-item-renderer,ytm-reel-item-renderer,' +
+                'ytd-rich-shelf-renderer[is-shorts],ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2,yt-shorts-lockup-view-model,' +
+                'ytm-pivot-bar-item-renderer[tab-identifier="FEshorts" i],ytm-pivot-bar-item-renderer[tab-identifier="Shorts" i],' +
+                ':is(ytm-pivot-bar-item-renderer,ytd-guide-entry-renderer,ytd-mini-guide-entry-renderer,[role="tab"],yt-tab-shape,paper-tab)' +
+                ':is([aria-label="Shorts" i],[title="Shorts" i],:has([aria-label="Shorts" i])),' +
+                ':is(ytm-shelf-renderer,ytd-rich-shelf-renderer,ytm-rich-shelf-renderer):has(ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2),' +
+                ':is(' + youtubeVideo + ',ytm-pivot-bar-item-renderer,ytd-guide-entry-renderer,ytd-mini-guide-entry-renderer):has(' +
+                shortsLinks + ',[overlay-style="SHORTS"]), ' + shortsLinks,
             ads: 'ytd-ad-slot-renderer, ytm-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytd-banner-promo-renderer, ytm-companion-ad-renderer, ytd-companion-slot-renderer, .ytp-ad-overlay-container, #masthead-ad, #player-ads',
             comments: 'ytd-comments, ytm-comment-section-renderer, ytm-comments-entry-point-header-renderer, #comments',
             counts: '.view-count, #metadata-line .inline-metadata-item:first-child, like-button-view-model .yt-spec-button-shape-next__button-text-content, #view-count',
-            stories: '#related, ytd-watch-next-secondary-results-renderer, ytm-watch-next-secondary-results-renderer',
+            stories: '#related, ytd-watch-next-secondary-results-renderer, ytm-watch-next-secondary-results-renderer, ytm-watch-next-feed-renderer',
             nav: 'a[href="/feed/trending"], a[href="/feed/explore"], a[href="/shorts/"], ytm-pivot-bar-item-renderer[tab-identifier="FEshorts"]',
             media: 'ytd-thumbnail img, ytm-thumbnail-cover img, yt-thumbnail-view-model img',
-            clipPath: /^\/shorts(\/|$)/,
+            clipPath: /^\/(?:(?:@[^/]+|(?:channel|c|user)\/[^/]+)\/)?shorts(\/|$)/,
             feedPath: /^\/feed\/(trending|explore)(\/|$)/,
         },
         Reddit: {
             destinations: ["messages", "saved posts", "chat"],
             suggestions: 'shreddit-recommended-communities, related-communities, shreddit-post[recommendation-source]',
-            clips: 'shreddit-post[post-type="video"], a[href^="/shorts/"]',
-            ads: 'shreddit-ad-post, shreddit-dynamic-ad-link, .promotedlink, [data-testid="ad-post"]',
-            comments: 'shreddit-comment-tree, shreddit-comments-page-ad, .commentarea, [data-testid="comments-page-comment-root"]',
-            counts: 'shreddit-post [slot="score"], shreddit-comment [slot="score"], .midcol .score, [data-testid="post-score"]',
+            clips: ':is(shreddit-post,[data-post-lite]):is([post-type="video"],[data-post-type="video"],:has(shreddit-player,shreddit-video,video)), .thing.video, a[href^="/shorts/"]',
+            ads: 'shreddit-ad-post, shreddit-dynamic-ad-link, .promotedlink, [data-testid="ad-post"],[data-post-lite][data-promoted="true"]',
+            comments: 'shreddit-comment-tree, shreddit-comments-page-ad, .commentarea, [data-testid="comments-page-comment-root"], [data-lite-comment-body]',
+            counts: ':is(shreddit-post,shreddit-comment,[data-post-lite],[data-lite-comment-body]) :is([slot="score"],[data-score],faceplate-number), .midcol .score, [data-testid="post-score"]',
             stories: 'related-communities, shreddit-recommended-communities, [data-testid="community-recommendations"], aside [aria-label="Popular Communities" i]',
             nav: 'a[href^="/r/popular/"], a[href^="/r/all/"], a[href^="/explore/"]',
-            media: 'shreddit-post img, shreddit-post video, .expando img',
+            media: ':is(shreddit-post,[data-post-lite]) :is(img,video), .expando img',
             clipPath: /^\/shorts(\/|$)/,
             feedPath: /^\/(r\/(all|popular)|best|hot|new|top|rising)(\/|$)/,
         },
         Facebook: {
             destinations: ["messages", "Marketplace", "events", "groups"],
-            suggestions: '[data-pagelet*="Suggested"], [aria-label="People you may know" i]',
-            ads: '[role="article"]:has([aria-label="Sponsored" i]), [role="article"]:has(a[href*="/ads/about/"])',
-            comments: '[aria-label^="Comment by " i], [aria-label^="Comments on " i], [data-sigil="comments-container"]',
-            counts: '[aria-label^="All reactions" i], [aria-label$=" reactions" i], [aria-label$=" views" i]',
-            stories: 'a[href^="/stories/"], [aria-label="Stories" i], [data-pagelet="Stories"]',
-            storyPath: /^\/stories(\/|$)/,
-            nav: '[role="navigation"] a[href^="/watch/"], [role="navigation"] a[href^="/gaming/"], [role="navigation"] a[href^="/marketplace/"]',
-            media: '[role="feed"] [role="article"] img, [role="feed"] [role="article"] video',
-            clipPath: /^\/reels?(\/|$)/,
+            clips: [reelsTab, reelsRows, 'a[href^="/reel/"],a[href^="/reels/"],a[href*="facebook.com/reel/"],a[href*="facebook.com/reels/"]'].join(','),
+            suggestions: '[data-pagelet*="Suggested"],[data-pagelet*="PeopleYouMayKnow"],[aria-label="People you may know" i],[aria-label^="Suggested " i],[data-sigil*="suggestion"]',
+            ads: '[data-pagelet^="Sponsored"],[data-sigil~="sponsored"],[data-ft*="sponsored_hash"],[data-testid="sponsored_story"],' +
+                ':is(' + fbPost + '):has([aria-label="Sponsored" i],a[href*="/ads/about/"],a[href*="/ads/preferences/"],[data-ad-rendering-role="sponsored_label"])',
+            comments: '[aria-label^="Comment by " i],[aria-label^="Comments on " i],[aria-label="Comments" i],[data-sigil*="comments-container"],[data-sigil~="comment"],[data-testid="UFI2CommentsList/root_depth_0"],[data-type="comment"]',
+            counts: '[aria-label^="All reactions" i],[aria-label$=" reactions" i],[aria-label$=" views" i],[aria-label$=" likes" i],[aria-label$=" comments" i],[aria-label$=" shares" i],[data-sigil~="reactions-bling-bar"],a[href*="/ufi/reaction/profile/"]',
+            stories: 'a[href^="/stories/"],a[href*="facebook.com/stories/"],[aria-label="Stories" i],[aria-label="Create story" i],[aria-label="Your story" i],[data-pagelet*="Stories"],[data-sigil*="stories-tray"],[data-testid="stories_tray"],[data-type="stories"]',
+            storyPath: /^\/(?:stories|stories\.php)(\/|$)/,
+            nav: [watchTab, gamingTab, marketTab, reelsTab].join(','),
+            media: ':is(' + fbPost + ') :is(img,video)',
+            clipPath: /^\/(?:(?:watch|share)\/)?reels?(\/|$)|^\/share\/r\//,
             feedPath: /^\/(watch|gaming|feeds|home\.php)(\/|$)/,
         },
         Pinterest: {
             destinations: ["search", "updates", "messages"],
             suggestions: '[data-test-id="relatedPins"], [data-test-id="more-ideas"]',
-            clips: '[data-test-id="pin"]:has(video), a[href^="/watch/"]',
+            clips: '[data-test-id="pin"]:has(video,[data-test-id="videoPin"],[data-test-id="video-pin"]),[data-test-id="video-pin"],a[href^="/watch/"]',
             ads: '[data-test-id="promoted-pin"], [data-test-id="pin"]:has([aria-label*="Promoted" i])',
             comments: '[data-test-id="comments"], [data-test-id="comments-section"]',
             counts: '[data-test-id="reaction-count"], [data-test-id="save-count"]',
@@ -76,33 +105,33 @@ function installFocus(options) {
         Threads: {
             destinations: ["search", "activity", "saved posts"],
             suggestions: '[aria-label^="Suggested" i], [aria-label="Who to follow" i]',
-            clips: '[data-pressable-container]:has(video), a[href^="/reels/"]',
-            ads: '[data-pressable-container]:has([aria-label="Sponsored" i])',
+            clips: ':is(article,[role="article"],[data-pressable-container]):has(video), a[href^="/reels/"]',
+            ads: ':is(article,[role="article"],[data-pressable-container]):has([aria-label="Sponsored" i])',
             comments: '[aria-label="Replies" i], [data-testid="replies"]',
             counts: '[aria-label$=" likes" i], [aria-label$=" replies" i], [aria-label$=" views" i]',
             stories: '[aria-label*="Trending" i], a[href^="/trending"]',
             nav: 'a[href^="/explore"], a[href^="/for-you"]',
-            media: '[data-pressable-container] img, [data-pressable-container] video',
+            media: ':is(article,[role="article"],[data-pressable-container]) :is(img,video)',
             clipPath: /^\/(reels?|videos?)(\/|$)/,
             feedPath: /^\/(for-you|explore)(\/|$)/,
         },
         TikTok: {
             destinations: ["messages", "Following", "search"],
             suggestions: '[data-e2e="suggest-accounts"], [data-e2e="recommend-list"]',
-            clips: '[data-e2e="user-post-item"]:has(a[href*="/video/"]), [data-e2e="recommend-list-item"]:has(video)',
-            ads: '[data-e2e="ad-container"], [data-e2e="recommend-list-item"]:has([data-e2e="ad-tag"])',
+            clips: ':is([data-e2e="user-post-item"],[data-e2e="recommend-list-item"],[data-e2e="search_top-item"],article):has(a[href*="/video/"],video)',
+            ads: '[data-e2e="ad-container"], :is(article,[data-e2e="recommend-list-item"]):has([data-e2e="ad-tag"],[aria-label="Sponsored" i])',
             comments: '[data-e2e="comment-list"], [data-e2e="comment-input"]',
             counts: '[data-e2e="like-count"], [data-e2e="comment-count"], [data-e2e="video-views"], [data-e2e="share-count"]',
             stories: '[data-e2e="story-avatar"], [data-e2e="story-list"]',
             nav: 'a[href="/explore"], a[href="/foryou"]',
-            media: '[data-e2e="user-post-item"] img, [data-e2e="recommend-list-item"] video',
+            media: ':is(article,[data-e2e="user-post-item"],[data-e2e="recommend-list-item"]) :is(img,video)',
             clipPath: /^\/(@[^/]+\/)?video(\/|$)/,
             feedPath: /^\/(foryou|explore)(\/|$)/,
         },
         Tumblr: {
             destinations: ["messages", "likes", "Following"],
             suggestions: '[data-testid="recommended-blogs"], [aria-label="Recommended blogs" i]',
-            clips: 'article:has(video), a[href^="/tv"]',
+            clips: 'article:has(video),article[data-type="video"],.post.is_video,a[href^="/tv"]',
             ads: '[data-testid="ad-unit"], article:has([aria-label="Sponsored" i])',
             comments: '[data-testid="notes"], [aria-label="Replies" i]',
             counts: '[data-testid="note-count"], [aria-label$=" notes" i]',
@@ -117,7 +146,7 @@ function installFocus(options) {
             suggestions: '[aria-label="Suggested contacts" i], [aria-label="Suggested chats" i]',
             ads: '[aria-label="Sponsored message" i], [role="listitem"]:has([aria-label="Sponsored" i])',
             stories: '[aria-label="Stories" i], a[href^="/stories/"]',
-            nav: '[role="navigation"] a[href^="/discover"], [role="navigation"] a[href^="/marketplace"]',
+            nav: ':is(nav,[role="navigation"]) :is(a[href^="/discover"],a[href^="/marketplace"],a[href^="/messages/marketplace"],[aria-label="Discover" i])',
             images: '[role="log"] img, [role="grid"] img[alt*="photo" i]',
             media: '[role="log"] img, [role="log"] video, [role="grid"] video',
         },
@@ -125,38 +154,40 @@ function installFocus(options) {
     if (!selectors) return;
     const style = document.createElement("style");
     const hide = short && selectors.clips ? [selectors.clips] : [];
-    const post = 'article, [role="article"], [data-pressable-container], [data-test-id="pin"], [data-e2e="recommend-list-item"], shreddit-post, ytd-rich-item-renderer, ytd-video-renderer';
+    const post = site === "Facebook" ? fbPost : 'article,[role="article"],[data-pressable-container],[data-test-id="pin"],' +
+        '[data-e2e="recommend-list-item"],[data-e2e="user-post-item"],shreddit-post,[data-post-lite],.thing.link,' + youtubeVideo;
     const common = {
         suggestions: selectors.suggestions + ', [aria-label="Suggested for you" i], [aria-label="Suggested accounts" i]',
-        badges: '[data-testid="notification-badge"], [data-e2e="inbox-badge"], [aria-label*="unread notification" i] [role="status"], .notification-badge, #notification-count',
-        live: 'a[href="/live"], a[href^="/live/"], [data-e2e="live-container"], ytd-rich-item-renderer:has([overlay-style="LIVE"]), [aria-label="Live videos" i]',
-        shopping: 'a[href^="/shop/"], a[href="/shop"], [data-e2e="shop-tab"], [aria-label="Shop now" i], ytd-merch-shelf-renderer',
-        hide_images: selectors.images || ':is(' + post + ') img, ytd-thumbnail img, yt-thumbnail-view-model img',
+        badges: '[data-testid="notification-badge"],[data-e2e="inbox-badge"],[aria-label*="unread notification" i] [role="status"],.notification-badge,#notification-count,' +
+            ':is(nav,[role="navigation"],[role="tab"],[role="banner"],[data-mcomponent="MTabBar"]) :is([data-badge],[role="status"],[aria-label$=" unread" i]),yt-notification-topbar-button-renderer #notification-count',
+        live: 'a[href="/live"],a[href^="/live/"],a[href$="/live"],[data-e2e="live-container"],[aria-label="Live videos" i],:is(' + post + '):has([overlay-style="LIVE"],[aria-label="Live now" i],[data-e2e="live-tag"])',
+        shopping: 'a[href^="/shop/"],a[href="/shop"],[data-e2e="shop-tab"],[aria-label="Shop now" i],ytd-merch-shelf-renderer,ytm-product-shelf-renderer,[data-test-id="product-pin"],[data-pagelet*="Shopping"]',
+        hide_images: selectors.images || ':is(' + post + ') img, ytd-thumbnail img, ytm-thumbnail-cover img, yt-thumbnail-view-model img',
         hide_video: 'video, ytd-player, [data-e2e="video-player"]',
     };
-    const tabs = '[role="navigation"] ';
+    const fbActions = ':is(' + fbPost + ') ';
     const facebook = {
-        reels_rows: '[role="feed"] [role="article"]:has(a[href^="/reel/"]), [data-pagelet*="Reels"], [aria-label="Reels shelf" i]',
-        reels_tab: tabs + 'a[href^="/reels"]',
-        reels_badge: 'a[href^="/reels"] [role="status"], a[href^="/reels"] [data-visualcompletion="ignore"]',
-        watch_tab: tabs + 'a[href^="/watch"]',
-        marketplace_tab: tabs + 'a[href^="/marketplace"]',
-        groups_tab: tabs + 'a[href^="/groups"]',
-        gaming_tab: tabs + 'a[href^="/gaming"]',
-        friends_tab: tabs + 'a[href^="/friends"]',
-        notifications_tab: tabs + 'a[href^="/notifications"], [role="banner"] [aria-label="Notifications" i]',
-        memories: 'a[href^="/memories"], a[href^="/onthisday"], [aria-label="Memories" i]',
-        people: '[aria-label="People you may know" i], [data-pagelet*="PeopleYouMayKnow"]',
-        suggested_groups: '[aria-label="Suggested groups" i], [data-pagelet*="SuggestedGroups"]',
-        suggested_pages: '[aria-label="Suggested pages" i], [data-pagelet*="SuggestedPages"]',
-        surveys: '[aria-label="Survey" i], [aria-label="Poll" i], [data-pagelet*="Survey"]',
-        composer: '[data-pagelet="FeedComposer"], [aria-label="Create a post" i]',
-        contacts: '[aria-label="Contacts" i], [data-pagelet="ChatSidebar"]',
-        birthdays: 'a[href^="/events/birthdays"], [aria-label="Birthdays" i]',
-        sponsored_market: '[data-pagelet*="Marketplace"] [role="listitem"]:has([aria-label="Sponsored" i])',
-        share: '[role="article"] [aria-label="Share" i], [role="article"] [aria-label^="Send this to" i]',
-        reactions: '[role="article"] [aria-label="Like" i], [role="article"] [aria-label="React" i]',
-        comments_box: '[role="textbox"][aria-label*="comment" i], [role="textbox"][aria-label^="Reply to" i]',
+        reels_rows: reelsRows,
+        reels_tab: reelsTab,
+        reels_badge: reelsTab + ' :is([role="status"],[data-badge],[aria-label*="unread" i],[aria-label*="new" i],[data-visualcompletion="ignore"])',
+        watch_tab: watchTab,
+        marketplace_tab: marketTab,
+        groups_tab: tab(["groups"], ["Groups"]),
+        gaming_tab: gamingTab,
+        friends_tab: tab(["friends", "friends.php"], ["Friends", "Friend requests"]),
+        notifications_tab: tab(["notifications"], ["Notifications"]),
+        memories: 'a[href^="/memories"],a[href*="facebook.com/memories"],a[href^="/onthisday"],[aria-label="Memories" i],[data-pagelet*="Memories"]',
+        people: '[aria-label="People you may know" i],[data-pagelet*="PeopleYouMayKnow"],[data-sigil*="pymk"]',
+        suggested_groups: '[aria-label="Suggested groups" i],[aria-label="Groups you may like" i],[data-pagelet*="SuggestedGroups"]',
+        suggested_pages: '[aria-label="Suggested pages" i],[aria-label="Pages you may like" i],[data-pagelet*="SuggestedPages"]',
+        surveys: '[aria-label="Survey" i],[aria-label="Poll" i],[data-pagelet*="Survey"],[data-sigil*="poll"],[data-type="poll"]',
+        composer: '[data-pagelet*="FeedComposer"],[aria-label="Create a post" i],[aria-label="Create post" i],[data-sigil~="m-composer"],[data-sigil~="composer"],[data-type="composer"],#mbasic-inline-feed-composer',
+        contacts: '[aria-label="Contacts" i],[data-pagelet*="ChatSidebar"],[data-sigil="chat-sidebar"]',
+        birthdays: 'a[href^="/events/birthdays"],a[href*="facebook.com/events/birthdays"],[aria-label="Birthdays" i],[data-pagelet*="Birthday"]',
+        sponsored_market: ':is([data-pagelet*="Marketplace"],[aria-label="Marketplace" i]) :is([role="listitem"],a[href*="/marketplace/item/"]):has([aria-label="Sponsored" i])',
+        share: fbActions + ':is([aria-label="Share" i],[aria-label^="Share this" i],[aria-label^="Send this to" i],[data-sigil~="share-button"],a[href*="/sharer.php"])',
+        reactions: fbActions + ':is([aria-label="Like" i],[aria-label="Unlike" i],[aria-label="React" i],[aria-label^="Like this" i],[data-sigil~="like-post"],[data-sigil~="touchable-reactions"])',
+        comments_box: ':is([role="textbox"],textarea,input):is([aria-label*="comment" i],[aria-label^="Reply to" i],[placeholder*="comment" i],[placeholder^="Write a reply" i]),[data-sigil*="comment-composer"],form[action*="/a/comment"]',
     };
     const rules = site === "Facebook" ? {...common, ...facebook} : common;
     for (const [key, css] of Object.entries(rules)) if (enabled.has(key)) hide.push(css);
@@ -183,6 +214,54 @@ function installFocus(options) {
     }
     const muted = messaging ? [] : (options.muted || "").toLowerCase().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     if (muted.length) hide.push("[data-impulse-muted]");
+    // Some mobile units have no link or ARIA label. Match exact metadata
+    // within one unit, never arbitrary words in post bodies or chat text.
+    const labels = new Set();
+    const tabs = new Set();
+    const actions = new Set();
+    function register(set, active, ...names) {
+        if (active) for (const name of names) set.add(name);
+    }
+    const fb = site === "Facebook";
+    if (fb) {
+        const suggestions = enabled.has("suggestions");
+        register(labels, short || enabled.has("reels_rows"), "reels", "reels and short videos");
+        register(labels, stories, "stories", "create story", "your story");
+        register(labels, suggestions, "suggested for you", "you might like", "recommended for you");
+        register(labels, suggestions || enabled.has("people"), "people you may know");
+        register(labels, suggestions || enabled.has("suggested_groups"), "suggested groups", "groups you may like", "groups you might like");
+        register(labels, suggestions || enabled.has("suggested_pages"), "suggested pages", "pages you may like", "pages you might like");
+        register(labels, enabled.has("composer"), "create post", "create a post", "what's on your mind?");
+        register(labels, enabled.has("memories"), "memories", "on this day");
+        register(labels, enabled.has("surveys"), "poll", "survey");
+        register(labels, enabled.has("birthdays"), "birthdays");
+        register(labels, enabled.has("contacts"), "contacts");
+        register(labels, enabled.has("facebook_climate"), "weather");
+        register(labels, enabled.has("facebook_fundraisers"), "fundraisers");
+        register(tabs, short || options.nav || enabled.has("reels_tab"), "reels");
+        register(tabs, options.nav || enabled.has("watch_tab"), "watch", "video", "videos");
+        register(tabs, options.nav || enabled.has("marketplace_tab"), "marketplace");
+        register(tabs, options.nav || enabled.has("gaming_tab"), "gaming");
+        register(tabs, enabled.has("groups_tab"), "groups");
+        register(tabs, enabled.has("friends_tab"), "friends", "friend requests");
+        register(tabs, enabled.has("notifications_tab"), "notifications");
+        register(tabs, enabled.has("facebook_saved"), "saved");
+        register(tabs, enabled.has("facebook_create"), "create");
+        register(actions, enabled.has("share"), "share", "send");
+        register(actions, enabled.has("reactions"), "like", "unlike", "react");
+        register(actions, enabled.has("comments_box"), "write a comment", "write a reply");
+    }
+    if (site === "YouTube") register(tabs, short, "shorts");
+    const marketOnly = fb && enabled.has("sponsored_market") && !options.ads;
+    if ((options.ads && ["Facebook", "Threads", "Instagram", "Tumblr"].includes(site)) || marketOnly) {
+        register(labels, true, "sponsored", "paid partnership", "sponsored post");
+    }
+    const tabNodes = fb ? '[role="tab"],' + fbNav + ' :is(a,button,[role="button"],[role="link"],[data-mcomponent="MText"])'
+        : 'ytm-pivot-bar-item-renderer,yt-tab-shape,paper-tab,[role="tab"]';
+    const actionNodes = fbActions + ':is(button,[role="button"],[data-sigil~="touchable"])';
+    const units = [labels.size && post, fb && (options.ads || marketOnly) && '[role="listitem"],a[href*="/marketplace/item/"]',
+        tabs.size && tabNodes, actions.size && actionNodes].filter(Boolean).join(",");
+    if (units) hide.push("[data-impulse-hidden]");
     style.textContent = [
         ...hide.map(selector => ":is(" + selector + "){display:none!important}"),
         options.ads && site === "YouTube" ? "video[data-impulse-ad]{opacity:0!important}" : "",
@@ -376,7 +455,8 @@ function installFocus(options) {
     if (autoplay || repost || ["clean_links", "confirm_like", "confirm_follow"].some(key => enabled.has(key))) {
         document.addEventListener("click", event => {
             record(event);
-            const target = event.target?.closest?.('button, [role="button"], a[href]');
+            const target = event.composedPath?.().find(node => node.matches?.('button,[role="button"],a[href],[data-sigil~="like-post"]'))
+                || event.target?.closest?.('button, [role="button"], a[href]');
             if (!target) return;
             if (enabled.has("clean_links") && typeof target.href === "string" && target.href) {
                 let url;
@@ -390,7 +470,9 @@ function installFocus(options) {
                     if (url.href !== target.href) target.href = url.href;
                 }
             }
-            const label = (target.getAttribute("aria-label") || target.querySelector("svg[aria-label]")?.getAttribute("aria-label") || target.textContent).trim();
+            const label = (target.getAttribute("aria-label") || target.getAttribute("title") ||
+                target.querySelector("svg[aria-label]")?.getAttribute("aria-label") ||
+                target.querySelector("svg title")?.textContent || target.textContent).trim();
             const like = enabled.has("confirm_like") && /^(like|upvote)(\s+(this|post|video|comment|\d)\b.*)?$/i.test(label);
             const follow = enabled.has("confirm_follow") && /^(follow|subscribe)(\s+.*)?$/i.test(label);
             const share = repost && /^(repost|reblog)(\s+(this|post|video|\d)\b.*)?$/i.test(label);
@@ -445,16 +527,48 @@ function installFocus(options) {
 
     // Recheck only changed posts and newly inserted branches. Keep replies
     // independent of their parent post when matching words and authors.
-    const item = post + ', shreddit-comment, ytd-comment-view-model, [data-e2e="comment-item"], [aria-label^="Comment by " i], [data-testid="comment"]';
+    const comment = 'shreddit-comment,[data-lite-comment-body],ytd-comment-view-model,ytm-comment-renderer,[data-e2e="comment-item"],[aria-label^="Comment by " i],[data-testid="comment"],[data-sigil~="comment"],[data-type="comment"]';
+    const item = post + ',' + comment;
     const authors = new Set(muted.filter(s => s.startsWith("@")).map(s => s.slice(1)));
     const words = muted.filter(s => !s.startsWith("@"));
+    const privateArea = '[role="log"],[data-e2e="chat-list"],[aria-label="Messages" i],[contenteditable="true"]';
+    const metadata = '[data-mcomponent="MText"],[data-sigil~="m-feed-voice-subtitle"],[data-ad-rendering-role="sponsored_label"],' +
+        'header span,h2,h3,h4,[role="heading"],a[role="link"],a[href*="/ads/"],[aria-label="Sponsored" i],span[dir="auto"],strong';
+    const nonMetadata = privateArea + ',' + comment + ',[data-ad-preview="message"],[data-testid="post_message"],p,blockquote';
+    function label(text) {
+        return text.toLowerCase().replace(/[\u200b-\u200f\ufeff]/g, "").replace(/\s+/g, " ")
+            .replace(/’/g, "'").replace(/(?:\.\.\.|…| ·|,? \d+\+?)$/, "").trim();
+    }
+    function matchesLabel(node) {
+        if (node.closest(privateArea + ',' + comment)) return false;
+        if (tabs.size && node.matches(tabNodes)) return tabs.has(label(node.textContent));
+        if (actions.size && node.matches(actionNodes)) return actions.has(label(node.textContent));
+        const market = marketOnly && (/^\/marketplace(\/|$)/.test(location.pathname) ||
+            node.closest('[data-pagelet*="Marketplace"],[aria-label="Marketplace" i],a[href*="/marketplace/item/"]'));
+        for (const part of node.querySelectorAll(metadata)) {
+            const text = part.getAttribute("aria-label") || part.textContent;
+            if (!text || text.length > 80) continue;
+            const name = label(text);
+            const ad = name.replace(/\s/g, "") === "sponsored" || name === "paid partnership" || name === "sponsored post";
+            if (!(ad ? options.ads || market : labels.has(name))) continue;
+            if (part.closest(units) === node && !part.closest(nonMetadata)) return true;
+        }
+        return false;
+    }
     function checkItem(node) {
-        if (node.closest('[role="log"], [data-e2e="chat-list"], [aria-label="Messages" i]')) return;
+        if (units && node.matches(units)) node.toggleAttribute("data-impulse-hidden", matchesLabel(node));
+        if (!muted.length || !node.matches(item) || node.closest(privateArea)) return;
         const belongs = child => child.closest(item) === node;
-        let match = authors.size && [...node.querySelectorAll('a[href^="/"], [data-username]')].some(link => {
+        let match = authors.size && [...node.querySelectorAll('a[href], [data-username]')].some(link => {
             if (!belongs(link)) return false;
-            const handle = link.getAttribute("data-username") || (link.getAttribute("href") || "")
-                .match(/^\/(?:u\/|user\/|blog\/)?@?([^/?#]+)\/?(?:[?#].*)?$/i)?.[1];
+            let handle = link.getAttribute("data-username");
+            if (!handle) {
+                let url;
+                try { url = new URL(link.getAttribute("href"), location.href); } catch { return false; }
+                if (url.hostname.replace(/^(www|m|old)\./, "") !== domain) return false;
+                handle = url.pathname.match(/^\/(?:u\/|user\/|blog\/)?@?([^/?#]+)\/?$/i)?.[1];
+                if (fb && url.pathname === "/profile.php") handle = url.searchParams.get("id");
+            }
             return handle && authors.has(handle.toLowerCase());
         });
         if (!match && words.length) {
@@ -473,36 +587,43 @@ function installFocus(options) {
     }
     const messages = () => messaging || /^(chat\.reddit\.com|(?:(?:www|m)\.)?messenger\.com)$/.test(location.hostname)
         || /^\/(direct|messages?|chat|inbox|messaging)(\/|$)/i.test(location.pathname);
-    function scan(root) {
+    const candidates = [muted.length && item, units].filter(Boolean).join(",");
+    const domain = new URL(home).hostname.replace(/^(www|m|old|chat)\./, "");
+    function scan(root, changed) {
         if (videoRules) {
             if (root.matches?.("video, audio")) configure(root);
             root.querySelectorAll("video, audio").forEach(configure);
         }
-        if (muted.length && !messages()) {
-            if (root.matches?.(item)) checkItem(root);
-            root.querySelectorAll(item).forEach(checkItem);
+        if (candidates && !messages()) {
+            const visit = changed ? node => changed.add(node) : checkItem;
+            if (root.matches?.(candidates)) visit(root);
+            root.querySelectorAll(candidates).forEach(visit);
         }
     }
-    if (videoRules || muted.length) {
+    if (videoRules || candidates) {
         const observer = new MutationObserver(records => {
             const changed = new Set();
             for (const change of records) {
-                if (change.type === "attributes") {
-                    if (change.target instanceof HTMLMediaElement) configure(change.target);
+                if (change.type === "attributes" && change.target instanceof HTMLMediaElement) {
+                    configure(change.target);
                     continue;
                 }
-                if (muted.length && !messages()) {
+                if (candidates && !messages()) {
                     const parent = change.target.parentElement;
-                    const affected = (change.target.nodeType === 1 ? change.target : parent)?.closest(item);
+                    const affected = (change.target.nodeType === 1 ? change.target : parent)?.closest(candidates);
                     if (affected) changed.add(affected);
                 }
-                for (const node of change.addedNodes) if (node.nodeType === 1) scan(node);
+                for (const node of change.addedNodes) if (node.nodeType === 1) scan(node, changed);
             }
-            changed.forEach(checkItem);
+            for (const node of changed) if (node.isConnected !== false) checkItem(node);
         });
+        const attributes = [];
+        if (noLoop) attributes.push("loop");
+        if (authors.size) attributes.push("href", "data-username");
+        if (labels.size) attributes.push("aria-label", "data-tracking-duration-id", "data-sigil", "data-ft");
         observer.observe(document, {
-            childList: true, subtree: true, characterData: Boolean(muted.length),
-            ...(noLoop ? {attributes: true, attributeFilter: ["loop"]} : {}),
+            childList: true, subtree: true, characterData: Boolean(candidates),
+            ...(attributes.length ? {attributes: true, attributeFilter: attributes} : {}),
         });
         scan(document);
     }
@@ -543,10 +664,12 @@ function installFocus(options) {
         dialog[data-impulse] > button:focus-visible{outline:3px solid #145e4e!important;outline-offset:3px!important}`;
     shield.dataset.impulse = "";
     // Stop new playback behind the shield without rescanning the page every tick.
+    const silentRows = [short && selectors.clips, fb && enabled.has("reels_rows") && reelsRows,
+        candidates && '[data-impulse-muted],[data-impulse-hidden]'].filter(Boolean).join(",");
     document.addEventListener("playing", event => {
-        if (shield.open && event.target instanceof HTMLMediaElement) event.target.pause();
+        if (event.target instanceof HTMLMediaElement &&
+            (shield.open || silentRows && event.target.closest?.(silentRows))) event.target.pause();
     }, true);
-    const domain = new URL(home).hostname.replace(/^(www|m|old|chat)\./, "");
     const mainHost = ["www.", "m.", "old.", ""].some(prefix => location.hostname === prefix + domain)
         || (site === "Threads" && /^(www\.)?threads\.net$/.test(location.hostname));
     let previousPath = location.pathname;
@@ -556,9 +679,12 @@ function installFocus(options) {
         if (!style.isConnected) document.head.append(style);
         const path = location.pathname.toLowerCase();
         const root = path === "/" && mainHost;
-        if (previousPath !== location.pathname && muted.length) {
+        if (previousPath !== location.pathname && candidates) {
             previousPath = location.pathname;
-            if (messages()) document.querySelectorAll("[data-impulse-muted]").forEach(node => node.removeAttribute("data-impulse-muted"));
+            if (messages()) document.querySelectorAll("[data-impulse-muted],[data-impulse-hidden]").forEach(node => {
+                node.removeAttribute("data-impulse-muted");
+                node.removeAttribute("data-impulse-hidden");
+            });
             else scan(document);
         }
         const search = site === "Instagram" && /^\/explore\/search\/?$/.test(path);
@@ -583,6 +709,9 @@ function installFocus(options) {
     }
     document.addEventListener("DOMContentLoaded", apply, {once: true});
     window.addEventListener("popstate", apply);
-    setInterval(apply, 350);
+    window.navigation?.addEventListener("currententrychange", apply);
+    // Older WebViews lack the Navigation API. Login forms and YouTube's
+    // player also change independently of route events.
+    if (!window.navigation || feed || checkAds) setInterval(apply, 350);
     if (document.readyState !== "loading") apply();
 }

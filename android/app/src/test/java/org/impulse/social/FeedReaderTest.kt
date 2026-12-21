@@ -4,6 +4,56 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FeedReaderTest {
+    @Test fun acceptMobileAndDesktopFacebookPermalinksWithoutTrackingParameters() {
+        val site = sites.single { it.name == "Facebook" }
+        for (origin in listOf("https://m.facebook.com", "https://www.facebook.com")) {
+            for (route in listOf(
+                "/story.php?story_fbid=pfbid123&id=456", "/permalink.php?story_fbid=123",
+                "/photo.php?fbid=123", "/photo/?fbid=123", "/watch/?v=123", "/video.php?v=123",
+                "/reel/123/", "/reels/123", "/page.name/videos/123", "/videos/123/",
+                "/groups/gardening/posts/abc/", "/groups/123/permalink/456",
+                "/page-name/posts/abc", "/page/photos/a.123/456/"
+            )) {
+                assertTrue(route, site.readerLink("$origin/home.php", origin + route))
+                assertTrue(route, site.readerDetailPage(origin + route))
+                assertFalse(route, site.readerLink("$origin/", origin + route + "&next=logout"))
+            }
+            for (route in listOf("/story.php?id=123", "/story.php?story_fbid=&id=123", "/watch/?v=x",
+                "/photo.php?fbid=123#info", "/messages/t/123", "/reels/", "/groups/post/../settings")) {
+                assertFalse(route, site.readerLink("$origin/", origin + route))
+            }
+        }
+        for (host in listOf("messenger.com", "accountscenter.facebook.com")) {
+            assertFalse(site.readerLink("https://$host/", "https://$host/reel/123"))
+        }
+    }
+
+    @Test fun leaveDetailWhenNavigationReturnsToAnotherFeed() {
+        val reddit = sites.single { it.name == "Reddit" }
+        assertTrue(reddit.readerDetailPage("https://www.reddit.com/r/books/comments/abc/slug/?sort=new"))
+        assertFalse(reddit.readerDetailPage("https://www.reddit.com/r/books/"))
+        assertFalse(reddit.readerDetailPage("https://www.reddit.com/login/"))
+        val youtube = sites.single { it.name == "YouTube" }
+        assertTrue(youtube.readerDetailPage("https://m.youtube.com/watch?v=123&list=456"))
+        assertFalse(youtube.readerDetailPage("https://m.youtube.com/feed/subscriptions"))
+    }
+
+    @Test fun includeShortFormAndPhotoRoutesWithoutAcceptingOtherOrigins() {
+        for ((name, route) in mapOf(
+            "YouTube" to "/shorts/-Abc_123", "Instagram" to "/reels/abc123/",
+            "TikTok" to "/@author/photo/234"
+        )) {
+            val site = sites.single { it.name == name }
+            val page = site.landing(4)
+            val url = page.removeSuffix("/") + route
+            assertTrue(url, site.readerLink(page, url))
+            assertFalse(site.readerLink(page, url + "?redirect=home"))
+            assertFalse(site.readerLink(page, url.replace("www.", "")))
+        }
+        val threads = sites.single { it.name == "Threads" }
+        assertTrue(threads.readerLink("https://threads.net/", "https://threads.net/@user/post/abc"))
+    }
+
     @Test fun openOnlyPostRoutesOnTheCurrentSite() {
         val cases = mapOf(
             "Instagram" to "/p/Abc123/",

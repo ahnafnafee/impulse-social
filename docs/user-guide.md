@@ -12,11 +12,13 @@ Impulse Social is an open-source Android app with a Windows companion. Tap a net
 
 Open a site's sliders on Home and choose **Feed layout → Reader**. The default is **Website**. Inside a site, **⋯ → Use Reader for feeds** switches layouts without reloading. Tap **Website** above the list to switch back. Impulse remembers your choice for that site across profiles.
 
-Reader builds a native text list from posts visible in the current WebView. It uses the selected profile and the site's existing sign-in. The original site still loads and provides the content. Reader uses no alternate server, API key or separate login. It holds the list in memory for the current page.
+Reader is experimental. It builds a native feed from posts it recognizes on the current page using the selected profile's sign-in. Cards can show a thumbnail, author, preview and video duration. **Load more** asks the site to reveal more posts, up to 300 per list.
 
-Tap a title to open the post, comments or video on the original site. Use Back to return to the feed. **Load more** asks the site to reveal more posts. If the site has no more results or requires an interaction, switch to **Website**. Each list holds up to 300 posts.
+Tap a card to load the original post. When Reader recognizes the page, the **Post** view shows the available text, photos and visible replies. Tap **Check for comments** or **Load more comments** to look for more. If comments are hidden, the button reads **Refresh post**. The site handles video playback and interactions. Switch to **Website** to like, reply or sign in. Use Back to return to the feed.
 
-Reader recognizes Reddit listings and YouTube search, subscriptions and other video lists. Instagram, Facebook, Pinterest, Threads, TikTok and Tumblr have experimental support for feed cards with readable titles and post links. Image-only posts and cards without a recognizable link can be absent. Sign-in, conversations, playback, unsupported layouts and empty results stay on the website. Messenger always uses the website.
+Try a Reddit listing, YouTube search results or your YouTube subscriptions. Reader also looks for posts on Instagram, Facebook, Pinterest, Threads, TikTok and Tumblr. It can miss cards without recognizable links or content the site has yet to load. Sign-in pages, conversations, unsupported layouts and empty results stay on the website. Messenger always uses **Website**.
+
+Your device fetches thumbnails directly over HTTPS from approved image hosts for each site, without forwarding the profile's cookies or sign-in headers. Reader caches previews in memory. Images that require sign-in, exceed the size limit or match an ad-blocking rule may be missing.
 
 ## Open a site
 
@@ -60,6 +62,8 @@ Switching opens the starting page in a separate browser profile. Finish any draf
 
 Open **Settings → Filters by space** and select a site by name, or tap its sliders on Home. Each row shows the number of enabled controls or whether filters are paused. Home feeds are visible by default. Filters for short videos or video posts and ads start enabled. [Messenger](#messenger) has chat controls instead.
 
+Use **Search filters** in the site's settings or **Advanced filters** to search both sets of switches. Try `Reels` on Facebook to compare the main block switch with controls for the tab, badge and feed rows. Changes save immediately. Tap **×** or press Back to clear the search.
+
 | Preset | Effect |
 | --- | --- |
 | Focus | Hides the home feed, stories or related content, counts, suggestions, and badges. Also stops autoplay and loops and cleans links. |
@@ -93,6 +97,8 @@ Shared controls vary by site.
 
 ### YouTube
 
+Search for `Shorts` and turn on **Block Shorts** to hide recognized Shorts tabs, shelves, links and individual cards in feeds and search results. This also blocks direct Shorts pages and channel Shorts tabs on mobile and desktop layouts.
+
 On Android, start a YouTube video and go Home to keep watching in a floating window. You can also open **Site menu (⋯) → Picture-in-picture** while a video plays. Tap the window to pause, resume, expand or close it. Feed previews stay in the browser. If the window does not appear, check that Android allows picture-in-picture for Impulse Social.
 
 In **Settings → Filters by space → YouTube → Playback**, turn off **Picture-in-picture on Home** to use only the menu shortcut. **Play in background** controls audio when the browser is hidden. Both settings start on. For audio only, leave background playback on and turn automatic picture-in-picture off. Turn both off to pause when you leave. Closing the browser, switching profiles or reaching the session timer ends playback.
@@ -113,7 +119,9 @@ To keep the Repost button and ask before posting, leave **Repost buttons** off a
 
 <img src="facebook.png" width="270" alt="Facebook start pages and filters"> <img src="facebook-advanced.png" width="270" alt="Hide Reels rows and badges independently of the Reels tab">
 
-To browse Facebook's feed without Reels rows while still opening individual clips, turn off **Hide home feed** and **Block Reels**. Then enable **Advanced filters → Reels → Hide Reels in feed**. The Reels tab and its badge each have their own switch.
+**Block Reels** blocks direct Reel links and hides recognized Reels tabs and feed rows. To keep individual clips accessible while browsing a feed without Reels rows, turn off **Hide home feed** and **Block Reels**. Then enable **Advanced filters → Reels → Hide Reels in feed**. The Reels tab and its badge each have their own switch.
+
+Mobile Facebook filters depend on the page layout and some English labels. Live behavior on a signed-in Facebook account remains unverified.
 
 Under **Tabs to hide**, choose Watch, Marketplace, Groups, Gaming, Friends, or Notifications. Hiding a tab leaves its starting page available under **Open to**. You can also hide Memories, People you may know, suggested groups and pages, polls, birthdays, and Marketplace ads. Separate controls hide the post composer, chat sidebar, share and reaction buttons, or comment box.
 

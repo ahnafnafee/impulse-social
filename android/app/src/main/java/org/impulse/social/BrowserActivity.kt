@@ -58,6 +58,7 @@ internal class AdRules(custom: String) {
 
 internal class Site(val name: String, paths: List<String>, vararg allowed: String) {
     val hosts = allowed.toSet()
+    val supportsReader = name != "Messenger"
     // A custom path can never supply the origin.
     val destinations = paths.map { if (it.startsWith('/')) "https://${allowed.first()}$it" else it }
     fun landing(index: Int) = if (index == 4 && name != "Messenger") "https://$allowedHost/"
@@ -134,12 +135,34 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
     val enabled = !paused
     val rules = if (enabled && ads) AdRules(custom) else null
     val requireGesture = enabled && autoplay
+
+    // Native Reader images and WebView resources must honor the same exceptions.
+    fun blocks(url: Uri, verdict: Int?): Boolean = when (verdict) {
+        2 -> false
+        1 -> true
+        else -> rules?.blocks(url.host, url.path) == true
+    }
+
+    fun readerOptions(options: JSONObject): JSONObject {
+        val advanced = options.optJSONArray("advanced")
+        fun hide(key: String) = enabled && advanced != null &&
+            (0 until advanced.length()).any { advanced.optString(it) == key }
+        return JSONObject()
+            .put("hideImages", hide("hide_images"))
+            .put("hideVideo", hide("hide_video"))
+            .put("hideComments", enabled && options.optBoolean("comments"))
+            .put("hideCounts", enabled && options.optBoolean("counts"))
+            .put("compact", enabled && options.optBoolean("compact"))
+            .put("gray", enabled && options.optBoolean("gray"))
+    }
 }
 
 @Suppress("DEPRECATION")
 class BrowserActivity : Activity() {
     private var browser: PlaybackView? = null
     private var reader: FeedReader? = null
+    private lateinit var readerOptions: JSONObject
+    private lateinit var readerMedia: ReaderMedia
     private var readerEnabled = false
     private var readerOverride: Boolean? = null
     private var hideHome = false
@@ -210,7 +233,7 @@ class BrowserActivity : Activity() {
         val options = session.optJSONObject("options") ?: JSONObject()
         paused = options.optBoolean("paused")
         if (state?.containsKey("reader") == true) readerOverride = state.getBoolean("reader")
-        readerEnabled = site.name != "Messenger" && (readerOverride ?: options.optBoolean("reader"))
+        readerEnabled = site.supportsReader && (readerOverride ?: options.optBoolean("reader"))
         hideHome = !paused && options.optBoolean("feed")
         hideShorts = !paused && options.optBoolean("short")
         if (state?.containsKey("ads") == true) {
@@ -289,7 +312,7 @@ class BrowserActivity : Activity() {
         val nativeGray = filters.enabled && options.optBoolean("gray") &&
             Build.VERSION.SDK_INT >= 31 && content.isHardwareAccelerated
         val facebook = site.name == "Facebook"
-        val script = if (filters.enabled || darkPage || facebook || background || supportsPip) {
+        val script = if (filters.enabled || darkPage || facebook || background || supportsPip || site.supportsReader) {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
             if (nativeGray) options.put("nativeGray", true)
@@ -303,6 +326,8 @@ class BrowserActivity : Activity() {
                 if (background) append(PLAYBACK_EVENTS)
                 if (supportsPip) append(PIP_EVENTS)
                 if (facebook) append(FACEBOOK_LINKS)
+                // Reader can be turned on from the site menu even while filters are paused.
+                if (site.supportsReader) appendLine(bundle.readerPlayer)
                 if (filters.enabled) append("(${bundle.source})($options);\n")
                 // Bind the bundled UMD module locally. Never expose an Android bridge,
                 // change page fetch permissions or inject into third-party frames.
@@ -321,6 +346,14 @@ class BrowserActivity : Activity() {
         } else ""
         val fixtureFile = filesDir.resolve("fixture.html")
         val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
+        if (site.supportsReader) {
+            readerOptions = filters.readerOptions(options)
+            readerMedia = ReaderMedia(site) { url ->
+                // Called on a loader worker. The active lists may have changed since navigation.
+                fixture == null && !filters.blocks(Uri.parse(url),
+                    blocker?.let { it.match(it.origin, url, "image") })
+            }
+        }
 
         // Let Reddit serve its own dark palette before resorting to dynamic
         // conversion of each newly inserted post and shadow root.
@@ -434,10 +467,12 @@ class BrowserActivity : Activity() {
                     return WebResourceResponse("text/html", "UTF-8", 200, "OK",
                         mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(fixture.toByteArray()))
                 }
-                val verdict = if (fixture == null && !request.isForMainFrame) blocker?.match(request) else null
-                if (verdict == 2) return null
-                if (fixture != null || (request.isForMainFrame && !site.accepts(request.url.toString())) ||
-                    verdict == 1 || (!request.isForMainFrame && filters.rules?.blocks(request.url.host, request.url.path) == true)) {
+                val blocked = when {
+                    fixture != null -> true
+                    request.isForMainFrame -> !site.accepts(request.url.toString())
+                    else -> filters.blocks(request.url, blocker?.match(request))
+                }
+                if (blocked) {
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(),
                         ByteArrayInputStream(byteArrayOf()))
                 }
@@ -491,7 +526,7 @@ class BrowserActivity : Activity() {
     }
 
     private fun createReader(web: WebView) =
-        FeedReader(web, content, site, colors, hideHome, hideShorts) { setReader(false) }
+        FeedReader(web, content, site, colors, hideHome, hideShorts, readerOptions, readerMedia) { setReader(false) }
 
     private fun setReader(enabled: Boolean) {
         readerOverride = enabled
@@ -606,7 +641,7 @@ class BrowserActivity : Activity() {
             }
         }
         action("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() }
-        if (site.name != "Messenger") action(if (readerEnabled) "Use website for feeds" else "Use Reader for feeds",
+        if (site.supportsReader) action(if (readerEnabled) "Reader · On" else "Reader · Off",
             R.drawable.lucide_book_open) { setReader(!readerEnabled) }
         action("Profiles · " + profiles.name(profile), R.drawable.lucide_user) { chooseProfile() }
         if (!paused) action(if (filtering) "Adblock · On" else "Adblock · Off",
@@ -917,7 +952,9 @@ class BrowserActivity : Activity() {
         }
         toolbar.visibility = if (pinned) View.GONE else View.VISIBLE
         (toolbar.parent as View).requestApplyInsets()
+        if (pinned) reader?.pictureInPicture(true)
         player.modeChanged(pinned)
+        if (!pinned) reader?.pictureInPicture(false)
         finishDismissedPlayer()
     }
 
@@ -934,11 +971,13 @@ class BrowserActivity : Activity() {
     override fun onStart() {
         super.onStart()
         stopped = false
+        pip?.started()
     }
 
     override fun onResume() {
         super.onResume()
         returningFromPip = false
+        pip?.resumed()
         if (::clock.isInitialized) {
             browser?.onResume()
             clock.removeCallbacks(ticker)
@@ -950,6 +989,7 @@ class BrowserActivity : Activity() {
         if (::clock.isInitialized) {
             // Home can pause the activity before Android reports PiP entry.
             // Only suspend a playing WebView once it is actually hidden.
+            pip?.prepare()
             if (pip == null) browser?.takeUnless { it.started }?.onPause()
             if (::cookies.isInitialized) BrowserRuntime.persist(cookies)
             clock.removeCallbacks(ticker)
@@ -961,9 +1001,10 @@ class BrowserActivity : Activity() {
     }
 
     override fun onStop() {
+        pip?.stopped()
         stopped = true
         finishDismissedPlayer()
-        if (pip != null) browser?.takeUnless { it.started }?.onPause()
+        if (pip != null && !isInPictureInPictureMode) browser?.takeUnless { it.started }?.onPause()
         super.onStop()
     }
 

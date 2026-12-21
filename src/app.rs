@@ -179,6 +179,8 @@ struct State {
     bloom: Option<Instant>,
     #[serde(skip)]
     path_editor: rune::TextEdit,
+    #[serde(skip)]
+    filter_query: rune::TextEdit,
     #[serde(default)]
     theme: theme::Theme,
     #[serde(skip)]
@@ -193,6 +195,8 @@ struct State {
     muted_editors: [rune::TextEdit; SITES.len()],
     #[serde(skip)]
     previous_page: usize,
+    #[serde(skip)]
+    advanced_origin: usize,
     minutes: u32,
     days: BTreeMap<NaiveDate, Day>,
     #[serde(skip)]
@@ -226,6 +230,7 @@ impl Default for State {
             expanded: false,
             bloom: None,
             path_editor: rune::TextEdit::new(""),
+            filter_query: rune::TextEdit::new(""),
             theme: Default::default(),
             applied_theme: None,
             hidden_spaces: BTreeSet::new(),
@@ -233,6 +238,7 @@ impl Default for State {
             editors: editors(),
             muted_editors: editors(),
             previous_page: 0,
+            advanced_origin: 0,
             minutes: 0,
             days: BTreeMap::new(),
             page: 0,
@@ -253,7 +259,8 @@ impl State {
     fn back_target(&self) -> Option<usize> {
         match self.page {
             1..=3 => Some(0),
-            5..=7 | 9 | 11 | 12 => Some(self.previous_page),
+            5..=6 | 9 | 11 | 12 => Some(self.previous_page),
+            7 => Some(self.advanced_origin),
             8 | 10 => Some(2),
             _ => None,
         }
@@ -528,14 +535,11 @@ rune::android_main!(start);
 
 fn spec() -> rune::AppSpec<State> {
     rune::AppSpec::<State> {
-        on_key: Some(|s, k, _| {
-            if k.key != rune::Key::Escape {
+        on_key: Some(|s, k, tx| {
+            if k.key != rune::Key::Escape || s.back_target().is_none() {
                 return false;
             }
-            let Some(page) = s.back_target() else {
-                return false;
-            };
-            s.page = page;
+            ui::go_back(s, tx);
             true
         }),
         min_size: Some((360., 540.)),

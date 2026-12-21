@@ -36,7 +36,7 @@ jobs:
           java-version: '17'
           cache: gradle
       - name: Test website filters
-        run: node --test tests/filter.test.cjs
+        run: node --test --test-concurrency=1 tests/*.test.cjs
       - name: Install pinned Rust and Android targets
         run: rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target aarch64-linux-android,x86_64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0

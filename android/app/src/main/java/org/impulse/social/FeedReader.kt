@@ -13,23 +13,47 @@ import android.widget.*
 import org.json.JSONObject
 import java.net.URI
 
+private val postRoutes = mapOf(
+    "YouTube" to Regex("/(?:watch\\?v=[\\w-]+|shorts/[\\w-]+/?)"),
+    "Reddit" to Regex("/(?:r/[\\w+]+/)?comments/\\w+(?:/.*)?"),
+    "Instagram" to Regex("/(?:[\\w.]+/)?(?:p|reels?)/[\\w-]+/?"),
+    "Facebook" to Regex("/(?:" +
+        "(?:story|permalink)\\.php\\?story_fbid=[\\w-]+(?:&id=\\d+)?" +
+        "|photo(?:\\.php|/?)\\?fbid=[\\w-]+" +
+        "|(?:watch/?|video\\.php)\\?v=\\d+" +
+        "|(?:reels?/\\d+|(?:[\\w.-]+/)?videos/\\d+|groups/[\\w.-]+/(?:posts|permalink)/[\\w-]+" +
+        "|[\\w.-]+/(?:posts/[\\w-]+|photos/(?:[\\w.-]+/)?\\d+))/?)"),
+    "Pinterest" to Regex("/pin/[\\w-]+/?"),
+    "Threads" to Regex("/@[\\w.]+/post/[\\w-]+/?"),
+    "TikTok" to Regex("/@[\\w.]+/(?:video|photo)/\\d+/?"),
+    "Tumblr" to Regex("/(?:[\\w-]+/\\d+|blog/view/[\\w-]+/\\d+)(?:/[^/?]*)?"),
+)
+private val shortRoute = Regex("/(?:reels?|shorts|video)/")
+
 /** The document is untrusted. Revalidate links before they reach WebView.loadUrl. */
 internal fun Site.readerLink(page: String, target: String): Boolean {
     if (target.length > 600 || !accepts(page) || !accepts(target)) return false
     val uri = URI(target)
-    if (uri.host != URI(page).host || uri.rawFragment != null || uri.normalize() != uri ||
-        uri.rawQuery != null && name != "YouTube" && !(name == "Facebook" && uri.rawPath == "/permalink.php")) return false
-    val path = uri.rawPath
+    if (uri.host != URI(page).host || uri.rawFragment != null || uri.normalize() != uri) return false
+    val domain = when (uri.host.substringBefore('.')) {
+        "m", "www", "old" -> uri.host.substringAfter('.')
+        else -> uri.host
+    }
+    if (domain != name.lowercase() + ".com" && !(name == "Threads" && domain == "threads.net")) return false
+    if (uri.rawQuery != null && name != "YouTube" && name != "Facebook") return false
+    return postRoutes[name]?.matches(uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")) == true
+}
+
+// A redirect can change the origin, slug or tracking parameters. The adapter
+// checks this candidate against the original post ID before extracting it.
+internal fun Site.readerDetailPage(page: String): Boolean {
+    if (!accepts(page)) return false
+    val uri = URI(page)
+    if (postRoutes[name]?.matches(uri.rawPath) == true) return true
     return when (name) {
-        "YouTube" -> path == "/watch" && uri.rawQuery?.matches(Regex("v=[a-zA-Z0-9_-]+")) == true
-        "Reddit" -> path.matches(Regex("/(?:r/[\\w+]+/)?comments/\\w+(?:/.*)?"))
-        "Instagram" -> path.matches(Regex("/(?:[\\w.]+/)?(?:p|reel)/[\\w-]+/?"))
-        "Facebook" -> path.matches(Regex("/(?:[\\w.]+/posts/[\\w-]+|groups/[^/]+/posts/\\d+)/?")) ||
-            (path == "/permalink.php" && uri.rawQuery?.matches(Regex("story_fbid=[\\w-]+&id=\\d+")) == true)
-        "Pinterest" -> path.matches(Regex("/pin/[\\w-]+/?"))
-        "Threads" -> path.matches(Regex("/@[\\w.]+/post/[\\w-]+/?"))
-        "TikTok" -> path.matches(Regex("/@[\\w.]+/video/\\d+/?"))
-        "Tumblr" -> path.matches(Regex("/(?:[\\w-]+/\\d+|blog/view/[\\w-]+/\\d+)(?:/[^/]*)?"))
+        "YouTube" -> uri.rawPath == "/watch" && uri.rawQuery != null
+        "Facebook" -> uri.rawPath in setOf("/story.php", "/permalink.php", "/photo", "/photo/",
+            "/photo.php", "/watch", "/watch/", "/video.php") && uri.rawQuery != null
         else -> false
     }
 }
@@ -42,10 +66,20 @@ internal class FeedReader(
     private val colors: JSONObject,
     private val hideHome: Boolean,
     private val hideShorts: Boolean,
+    private val options: JSONObject,
+    private val media: ReaderMedia,
     private val website: () -> Unit,
 ) {
-    private data class Post(val url: String, val author: String, val title: String,
-                            val summary: String, val duration: String)
+    private sealed interface Entry
+    private data class Post(
+        val url: String, val author: String, val title: String, val summary: String,
+        val badge: String, val meta: String, val thumbnail: String?,
+    ) : Entry
+    private data class Photo(val url: String, val index: Int) : Entry
+    private data class Comment(val author: String, val body: String, val meta: String, val depth: Int) : Entry
+    private val compact = options.optBoolean("compact")
+    private val gray = options.optBoolean("gray")
+    private val hideComments = options.optBoolean("hideComments")
     private val context = web.context
     private val font = BrowserRuntime.assets(context).font
     private val script = BrowserRuntime.assets(context).reader
@@ -76,52 +110,117 @@ internal class FeedReader(
         background = RippleDrawable(ColorStateList.valueOf(0x22777777), shape(soft, 24), null)
     }
 
-    private val posts = ArrayList<Post>()
-    private val adapter = object : BaseAdapter() {
-        override fun getCount() = posts.size
-        override fun getItem(position: Int) = posts[position]
-        override fun getItemId(position: Int) = position.toLong()
-        override fun getView(position: Int, recycled: View?, parent: ViewGroup) =
-            (recycled as? Row ?: Row()).apply { bind(posts[position]) }
+    private fun TextView.show(value: String) {
+        text = value
+        visibility = if (value.isBlank()) View.GONE else View.VISIBLE
     }
-    private inner class Row : LinearLayout(web.context) {
+
+    private val rows = ArrayList<Entry>()
+    private val adapter = object : BaseAdapter() {
+        override fun getCount() = rows.size
+        override fun getItem(position: Int) = rows[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun areAllItemsEnabled() = false
+        override fun isEnabled(position: Int) = !detail
+        override fun getViewTypeCount() = 3
+        override fun getItemViewType(position: Int) = when (rows[position]) {
+            is Post -> 0
+            is Photo -> 1
+            is Comment -> 2
+        }
+        override fun getView(position: Int, recycled: View?, parent: ViewGroup): View =
+            when (val row = rows[position]) {
+                is Post -> (recycled as? PostRow ?: PostRow()).apply { bind(row) }
+                is Photo -> (recycled as? ImageView ?: photo()).apply {
+                    contentDescription = "Photo ${row.index}"
+                    media.bind(this, row.url, gray)
+                }
+                is Comment -> (recycled as? CommentRow ?: CommentRow()).apply { bind(row) }
+            }
+    }
+
+    private fun photo() = ImageView(context).apply {
+        adjustViewBounds = true
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        maxHeight = dp(620)
+        background = shape(soft, 14)
+        clipToOutline = true
+    }
+
+    private inner class PostRow : LinearLayout(web.context) {
         private val author = label(14f, 600, accent).apply {
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
         }
-        private val duration = label(13f, 550, secondary).apply {
+        private val badge = label(13f, 550, secondary).apply {
             setPadding(dp(8), dp(3), dp(8), dp(3))
             background = shape(soft, 10)
         }
         private val title = label(19f, 650, ink).apply { setPadding(0, dp(6), 0, 0) }
-        private val summary = label(15f, 400, secondary).apply {
+        private val summary = label(16f, 400, ink).apply {
             setPadding(0, dp(6), 0, 0)
-            maxLines = 3
-            ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(dp(4).toFloat(), 1f)
         }
+        private val thumbnail = photo().apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        private val meta = label(13f, 500, secondary).apply { setPadding(0, dp(9), 0, 0) }
         init {
             orientation = VERTICAL
             background = RippleDrawable(ColorStateList.valueOf(0x22777777),
                 shape(color("surface", 0xffffff), 18), null)
-            setPadding(dp(18), dp(15), dp(18), dp(17))
+            val inset = dp(if (compact) 12 else 16)
+            setPadding(inset, inset, inset, inset)
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(author, LayoutParams(0, -2, 1f))
-                addView(duration)
+                addView(badge)
             }, LayoutParams(-1, -2))
             addView(title)
             addView(summary)
+            addView(thumbnail, LayoutParams(-1, dp(if (compact) 100 else 192)).apply { topMargin = dp(12) })
+            addView(meta)
         }
         fun bind(post: Post) {
             author.text = post.author
             title.text = post.title
-            summary.text = post.summary
-            summary.visibility = if (post.summary.isEmpty()) GONE else VISIBLE
-            duration.text = post.duration
-            duration.visibility = if (post.duration.isEmpty()) GONE else VISIBLE
+            title.textSize = if (detail) 22f else if (compact) 17f else 19f
+            title.maxLines = if (detail) Int.MAX_VALUE else 4
+            title.ellipsize = if (detail) null else TextUtils.TruncateAt.END
+            summary.maxLines = if (detail) Int.MAX_VALUE else if (compact) 1 else 3
+            summary.ellipsize = if (detail) null else TextUtils.TruncateAt.END
+            summary.setTextColor(if (detail) ink else secondary)
+            summary.show(post.summary)
+            badge.show(post.badge)
+            meta.show(post.meta)
+            media.bind(thumbnail, post.thumbnail, gray)
         }
     }
 
+    private inner class CommentRow : LinearLayout(web.context) {
+        private val author = label(14f, 600, accent)
+        private val body = label(16f, 400, ink).apply { setPadding(0, dp(4), 0, 0) }
+        private val meta = label(13f, 500, secondary).apply { setPadding(0, dp(6), 0, 0) }
+        init {
+            orientation = VERTICAL
+            background = shape(color("surface", 0xffffff), 14)
+            addView(author)
+            addView(body)
+            addView(meta)
+        }
+        fun bind(comment: Comment) {
+            setPaddingRelative(dp(16 + comment.depth * 14), dp(12), dp(16), dp(12))
+            author.show(comment.author)
+            body.text = comment.body
+            meta.show(comment.meta)
+        }
+    }
+
+    private var detail = false
+    private var player = false
+    private var inPip = false
+    private val heading = label(23f, 650, ink)
     private val more = button("Load more").apply { setOnClickListener { scan(0, true) } }
     private val list = ListView(context).apply {
         divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
@@ -129,11 +228,10 @@ internal class FeedReader(
         addFooterView(more, null, false)
         adapter = this@FeedReader.adapter
         setOnItemClickListener { _, _, index, _ ->
-            val post = posts.getOrNull(index) ?: return@setOnItemClickListener
-            if (page != web.url || !site.readerLink(page, post.url)) return@setOnItemClickListener
-            returnPage = page
-            position = firstVisiblePosition
-            offset = getChildAt(0)?.top ?: 0
+            val post = rows.getOrNull(index) as? Post ?: return@setOnItemClickListener
+            if (detail || page != web.url || !site.readerLink(page, post.url)) return@setOnItemClickListener
+            history = History(page, post.url, rows.filterIsInstance<Post>(),
+                firstVisiblePosition, getChildAt(0)?.top ?: 0)
             hide()
             web.loadUrl(post.url)
         }
@@ -145,30 +243,77 @@ internal class FeedReader(
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(10), 0, dp(10))
-            addView(label(23f, 650, ink).apply { text = "Reader" }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
             addView(button("Website").apply { setOnClickListener { website() } })
         }, LinearLayout.LayoutParams(-1, -2))
         addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
-    private var returnPage: String? = null
-    private var position = 0
-    private var offset = 0
+    // Keep one feed for Back. A reloaded feed may only have its first page in the DOM.
+    private data class History(val page: String, val target: String, val posts: List<Post>,
+                               val position: Int, val offset: Int)
+    private var history: History? = null
     private var page = ""
     private var generation = 0
     private var pending: Runnable? = null
+    private var thumbnailCheck: Runnable? = null
     private var busy = false
     private val originalAccessibility = web.importantForAccessibility
+    private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutPlayer() }
+
+    /** Leave WebView attached so the site's video and signed-in session survive PiP. */
+    private fun layoutPlayer() {
+        val height = if (player && !inPip) minOf(container.width * 9 / 16, container.height / 2) else 0
+        val params = web.layoutParams
+        val webHeight = if (height > 0) height else ViewGroup.LayoutParams.MATCH_PARENT
+        if (params.height != webHeight) {
+            params.height = webHeight
+            web.layoutParams = params
+        }
+        val overlay = view.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (overlay.topMargin != height) {
+            overlay.topMargin = height
+            view.layoutParams = overlay
+        }
+    }
+
+    private fun display() {
+        view.visibility = if (inPip) View.GONE else View.VISIBLE
+        web.importantForAccessibility = if (inPip || player) originalAccessibility
+            else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        layoutPlayer()
+        val token = generation
+        val mode = if (inPip) "false" else if (player) "true" else "'cover'"
+        web.evaluateJavascript("window.__impulseReaderPlayer?.($mode)") { success ->
+            // A player may have disappeared during navigation. Keep the site usable.
+            if (token == generation && mode == "true" && !inPip && success != "true") hide()
+        }
+    }
+
+    fun pictureInPicture(pinned: Boolean) {
+        inPip = pinned
+        if (view.parent != null) display()
+    }
 
     fun hide() {
         generation++
         pending?.let(web::removeCallbacks)
         pending = null
+        thumbnailCheck?.let(web::removeCallbacks)
+        thumbnailCheck = null
         busy = false
         page = ""
-        container.removeView(view)
-        web.importantForAccessibility = originalAccessibility
-        posts.clear()
+        player = false
+        detail = false
+        if (view.parent != null) {
+            container.removeOnLayoutChangeListener(resize)
+            container.removeView(view)
+            media.clear()
+            layoutPlayer()
+            web.evaluateJavascript("window.__impulseReaderPlayer?.(false)", null)
+            web.importantForAccessibility = originalAccessibility
+        }
+        rows.clear()
         adapter.notifyDataSetChanged()
     }
 
@@ -177,11 +322,97 @@ internal class FeedReader(
         hide()
         if (!site.accepts(url)) return
         page = url
+        val saved = history
+        detail = saved != null && saved.page != page && site.readerDetailPage(url)
+        if (!detail && saved?.page != page) history = null
         schedule(if (manual) 0L else 450L) { scan(0, false, manual) }
     }
 
     private fun schedule(delay: Long, run: () -> Unit) {
         pending = Runnable(run).also { web.postDelayed(it, delay) }
+    }
+
+    private fun readPost(item: JSONObject): Post? {
+        val url = item.optString("url")
+        val title = item.optString("title").take(if (detail) 4096 else 320)
+        if (title.isBlank() || !site.readerLink(page, url)) return null
+        val video = item.optBoolean("video")
+        if (video && options.optBoolean("hideVideo")) return null
+        if (hideShorts && URI(url).rawPath.contains(shortRoute)) return null
+        val images = if (options.optBoolean("hideImages")) null else item.optJSONArray("images")
+        val badge = when {
+            detail -> ""
+            item.optString("duration").isNotBlank() -> item.optString("duration").take(12)
+            video -> "Video"
+            images != null && images.length() > 1 -> "Gallery"
+            else -> ""
+        }
+        return Post(url, item.optString("author").take(80), title,
+            item.optString("summary").take(if (detail) 24000 else 280), badge,
+            item.optString("meta").take(180), if (detail) null else images?.optString(0)?.takeIf {
+                it.isNotBlank() && it.length <= 8192
+            })
+    }
+
+    // YouTube mounts result titles first. Reuse the filtered feed scan without
+    // scrolling the document, replacing posts or competing with Load more.
+    private fun checkThumbnails(code: String, token: Int, first: Boolean = true) {
+        if (site.name != "YouTube" || detail || options.optBoolean("hideImages") ||
+            options.optBoolean("hideVideo") || rows.none { it is Post && it.thumbnail == null }) return
+        fun current() = generation == token && web.isAttachedToWindow && web.url == page &&
+            !detail && !player && !inPip && !busy && more.isEnabled
+        val check = Runnable {
+            thumbnailCheck = null
+            if (!current()) return@Runnable
+            web.evaluateJavascript(code) { raw ->
+                if (!current()) return@evaluateJavascript
+                val data = runCatching { JSONObject(raw) }.getOrNull()
+                val items = data?.takeIf { it.optString("page") == page && !it.optBoolean("detail") }
+                    ?.optJSONArray("items")
+                if (items != null) {
+                    val images = HashMap<String, String>()
+                    for (i in 0 until minOf(items.length(), 60)) {
+                        val post = readPost(items.optJSONObject(i) ?: continue) ?: continue
+                        post.thumbnail?.let { images[post.url] = it }
+                    }
+                    var changed = false
+                    for (index in rows.indices) {
+                        val post = rows[index] as? Post ?: continue
+                        if (post.thumbnail != null) continue
+                        val image = images[post.url] ?: continue
+                        rows[index] = post.copy(thumbnail = image)
+                        changed = true
+                    }
+                    if (changed) adapter.notifyDataSetChanged()
+                }
+                if (first) checkThumbnails(code, token, false)
+            }
+        }
+        thumbnailCheck = check
+        web.postDelayed(check, if (first) 1000L else 2000L)
+    }
+
+    private fun readDetail(data: JSONObject): List<Entry> {
+        val item = data.optJSONArray("items")?.optJSONObject(0) ?: return emptyList()
+        val post = readPost(item) ?: return emptyList()
+        val entries = arrayListOf<Entry>(post)
+        val photos = item.optJSONArray("images")
+        if (photos != null && !options.optBoolean("hideImages") && !data.optBoolean("player")) {
+            for (i in 0 until minOf(photos.length(), 16)) {
+                val url = photos.optString(i)
+                if (url.length in 1..8192) entries.add(Photo(url, i + 1))
+            }
+        }
+        val comments = data.optJSONArray("comments")
+        if (comments != null && !hideComments) {
+            for (i in 0 until minOf(comments.length(), 150)) {
+                val comment = comments.optJSONObject(i) ?: continue
+                val body = comment.optString("body").take(5000)
+                if (body.isNotBlank()) entries.add(Comment(comment.optString("author").take(80),
+                    body, comment.optString("meta").take(160), comment.optInt("depth").coerceIn(0, 5)))
+            }
+        }
+        return entries
     }
 
     private fun scan(attempt: Int, append: Boolean, manual: Boolean = false) {
@@ -190,55 +421,80 @@ internal class FeedReader(
         more.isEnabled = false
         more.text = "Loading…"
         val token = generation
-        val code = "($script)(\"${site.name}\",${append && attempt == 0},$hideHome,$hideShorts)"
+        options.put("detail", detail)
+        options.put("target", if (detail) history?.target else null)
+        val scroll = append && attempt == 0 && !(detail && hideComments)
+        val code = "($script)(\"${site.name}\",$scroll,$hideHome,$hideShorts,$options)"
         web.evaluateJavascript(code) { raw ->
             if (generation != token) return@evaluateJavascript
             busy = false
             if (page != web.url) return@evaluateJavascript hide()
-            val data = runCatching { JSONObject(raw) }.getOrNull()
+            val data = runCatching { JSONObject(raw) }.getOrNull()?.takeIf {
+                it.optString("page") == page && it.optBoolean("detail") == detail
+            }
             val items = data?.optJSONArray("items")
-            val before = posts.size
-            // YouTube often paints the first two results ahead of the rest.
-            // Recheck once before committing a very short first page.
-            if (!append && attempt == 0 && items != null && items.length() in 1..3) {
+            val before = rows.size
+            val wasPlaying = player
+            // Small feeds and newly opened comments often paint in several passes.
+            val awaitingPlayer = detail && items?.optJSONObject(0)?.optBoolean("video") == true &&
+                data?.optBoolean("player") != true
+            if (!append && attempt == 0 && (awaitingPlayer || !detail && items != null && items.length() in 1..3)) {
                 schedule(800L) { scan(1, false, manual) }
                 return@evaluateJavascript
             }
-            val seen = posts.mapTo(HashSet()) { it.url }
-            if (items != null && data.optString("page") == page) {
+            if (detail && data != null) {
+                val entries = readDetail(data)
+                if (entries.isNotEmpty()) {
+                    rows.clear()
+                    rows.addAll(entries)
+                    player = data.optBoolean("player") && !options.optBoolean("hideVideo")
+                }
+            } else if (items != null) {
+                val seen = rows.filterIsInstance<Post>().mapTo(HashSet()) { it.url }
                 for (i in 0 until minOf(items.length(), 60)) {
-                    val item = items.optJSONObject(i) ?: continue
-                    val url = item.optString("url")
-                    val title = item.optString("title").take(320)
-                    if (title.isBlank() || !seen.add(url) || !site.readerLink(page, url)) continue
-                    posts.add(Post(url, item.optString("author").take(70), title,
-                        item.optString("summary").take(280), item.optString("duration").take(12)))
-                    if (posts.size >= 300) break
+                    val post = readPost(items.optJSONObject(i) ?: continue) ?: continue
+                    if (seen.add(post.url)) rows.add(post)
+                    if (rows.size >= 300) break
                 }
             }
-            if (items != null && before == posts.size && attempt < 3) {
+            if (before == rows.size && (items != null || detail) && attempt < 3) {
                 schedule(650L * (attempt + 1)) { scan(attempt + 1, append, manual) }
                 return@evaluateJavascript
             }
-            more.isEnabled = posts.size < 300
-            more.text = when {
-                posts.size >= 300 -> "Open Website to continue"
-                before == posts.size -> "Check for more posts"
-                else -> "Load more"
-            }
-            if (posts.isEmpty()) {
-                if (manual) Toast.makeText(context, "Reader opens on supported feeds. Showing the website.",
+            if (rows.isEmpty()) {
+                if (manual) Toast.makeText(context, "Showing the website. Reader is unavailable here.",
                     Toast.LENGTH_SHORT).show()
                 return@evaluateJavascript
             }
+            val saved = history?.takeIf { it.page == page }
+            if (saved != null) {
+                // Restore pagination only after a valid feed from the same session reappears.
+                val current = rows.filterIsInstance<Post>().associateBy { it.url }
+                if (saved.posts.any { it.url in current }) {
+                    rows.clear()
+                    rows.addAll(saved.posts.map { current[it.url] ?: it })
+                }
+                history = null
+            }
+            more.isEnabled = rows.size < 300
+            more.text = when {
+                detail && hideComments -> "Refresh post"
+                detail && rows.any { it is Comment } -> "Load more comments"
+                detail -> "Check for comments"
+                rows.size >= 300 -> "Open Website to continue"
+                before == rows.size -> "Check for more posts"
+                else -> "Load more"
+            }
+            heading.text = if (detail) "Post" else "Reader"
             adapter.notifyDataSetChanged()
             if (view.parent == null) {
-                web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 container.addView(view, FrameLayout.LayoutParams(-1, -1))
-                if (returnPage == page) list.setSelectionFromTop(position.coerceAtMost(posts.lastIndex), offset)
+                container.addOnLayoutChangeListener(resize)
+                display()
+                if (saved != null) list.setSelectionFromTop(saved.position.coerceAtMost(rows.lastIndex), saved.offset)
                 else list.setSelection(0)
-                returnPage = null
-            }
+                if (!append) checkThumbnails(code, token)
+            } else if (player || wasPlaying) display()
         }
     }
 }
