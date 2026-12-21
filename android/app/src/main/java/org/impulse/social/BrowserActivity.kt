@@ -57,7 +57,7 @@ internal class AdRules(custom: String) {
 }
 
 internal class Site(val name: String, paths: List<String>, vararg allowed: String) {
-    private val hosts = allowed.toSet()
+    val hosts = allowed.toSet()
     // A custom path can never supply the origin.
     val destinations = paths.map { if (it.startsWith('/')) "https://${allowed.first()}$it" else it }
     fun landing(index: Int) = if (index == 4 && name != "Messenger") "https://$allowedHost/"
@@ -116,6 +116,11 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
 @Suppress("DEPRECATION")
 class BrowserActivity : Activity() {
     private var browser: PlaybackView? = null
+    @Volatile private var blocker: UBlock.Session? = null
+    private var replaceFilters: ((UBlock.Session) -> Unit)? = null
+    private var customFilters = ""
+    private var cosmetic = true
+    private var filtering = false
     private lateinit var content: FrameLayout
     private lateinit var progress: ProgressBar
     private lateinit var cookies: CookieManager
@@ -173,6 +178,9 @@ class BrowserActivity : Activity() {
         start = state?.getLong("start") ?: SystemClock.elapsedRealtime()
         limit = session.optLong("minutes", 0).coerceIn(0L, 180L) * 60
         val options = session.optJSONObject("options") ?: JSONObject()
+        filtering = !options.optBoolean("paused") && options.optBoolean("ads")
+        customFilters = options.optString("custom")
+        cosmetic = options.optBoolean("cosmetic", true)
         buildLayout()
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
@@ -183,7 +191,21 @@ class BrowserActivity : Activity() {
             override fun onPreDraw(): Boolean {
                 content.viewTreeObserver.removeOnPreDrawListener(this)
                 content.post {
-                    if (!isFinishing && !isDestroyed) openSite(options, state)
+                    if (isFinishing || isDestroyed) return@post
+                    if (!filtering) {
+                        openSite(options, state)
+                    } else {
+                        progress.isIndeterminate = true
+                        titleView.text = "Preparing filters"
+                        UBlock.prepare(applicationContext, site, customFilters, cosmetic) { session ->
+                            if (isFinishing || isDestroyed) return@prepare
+                            blocker = session
+                            progress.isIndeterminate = false
+                            titleView.text = site.name
+                            openSite(options, state)
+                            if (session != null) refreshFilters(false)
+                        }
+                    }
                 }
                 return true
             }
@@ -195,6 +217,7 @@ class BrowserActivity : Activity() {
         val requested = site.startUrl(index, options.optString("start_path"))
         val chat = site.chatUrl(requested)
         val landing = chat ?: requested
+        blocker?.origin = landing
         options.remove("start_path")
         // The feed shield always needs an unblocked exit, even from Home.
         options.put("site", site.name).put("home", site.landing(if (index == 4) 0 else index))
@@ -278,6 +301,25 @@ class BrowserActivity : Activity() {
         web.setDownloadListener { _, _, _, _, _ -> toast("Downloads are off in this browser.") }
         val early = script.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (early) WebViewCompat.addDocumentStartJavaScript(web, script, site.origins)
+        fun cosmeticCode(): String {
+            val code = blocker?.cosmeticScript.orEmpty()
+            if (code.isEmpty()) return ""
+            return "if (window === top && ${org.json.JSONArray(site.origins)}.includes(location.origin)) { $code }"
+        }
+        fun registerCosmetics() = if (early && blocker?.cosmeticScript?.isNotEmpty() == true)
+            WebViewCompat.addDocumentStartJavaScript(web, cosmeticCode(), site.origins) else null
+        var registration = registerCosmetics()
+        replaceFilters = { next ->
+            val previous = blocker
+            next.origin = previous?.origin ?: landing
+            next.blocked.set(previous?.blocked?.get() ?: 0)
+            blocker = next
+            registration?.remove()
+            registration = registerCosmetics()
+            if (web.url?.let(site::accepts) == true) {
+                web.evaluateJavascript("window.__impulseCosmeticCleanup?.();\n" + cosmeticCode(), null)
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (browser === view) {
@@ -309,8 +351,10 @@ class BrowserActivity : Activity() {
                     return WebResourceResponse("text/html", "UTF-8", 200, "OK",
                         mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(fixture.toByteArray()))
                 }
+                val verdict = if (fixture == null && !request.isForMainFrame) blocker?.match(request) else null
+                if (verdict == 2) return null
                 if (fixture != null || (request.isForMainFrame && !site.accepts(request.url.toString())) ||
-                    (!request.isForMainFrame && filters.rules?.blocks(request.url.host, request.url.path) == true)) {
+                    verdict == 1 || (!request.isForMainFrame && filters.rules?.blocks(request.url.host, request.url.path) == true)) {
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(),
                         ByteArrayInputStream(byteArrayOf()))
                 }
@@ -325,11 +369,12 @@ class BrowserActivity : Activity() {
                     return
                 }
                 titleView.text = Uri.parse(url).host?.removePrefix("www.")
-                if (script.isNotEmpty() && !early) view.evaluateJavascript(script, null)
+                blocker?.origin = url
+                if (script.isNotEmpty() && !early) view.evaluateJavascript(script + "\n" + cosmeticCode(), null)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 if (!site.accepts(url)) return
-                if (script.isNotEmpty() && !early) view.evaluateJavascript(script, null)
+                if (script.isNotEmpty() && !early) view.evaluateJavascript(script + "\n" + cosmeticCode(), null)
                 BrowserRuntime.persist(cookies)
             }
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -588,6 +633,7 @@ class BrowserActivity : Activity() {
                 setOnClickListener { chooseProfile() }
             }
             addView(profileButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+            if (filtering) addView(icon("uBlock Origin filters", R.drawable.lucide_shield_check) { filterStatus() })
             addView(icon("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() })
             addView(icon("End session", R.drawable.lucide_x) { finish() })
         }
@@ -629,6 +675,43 @@ class BrowserActivity : Activity() {
                 circle, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
             ), dp(5))
             setOnClickListener { action() }
+        }
+    }
+
+    private fun refreshFilters(manual: Boolean) {
+        UBlock.update(applicationContext, manual) { failures ->
+            if (isDestroyed || isFinishing) return@update
+            if (!UBlock.dirty && !manual) return@update
+            UBlock.prepare(applicationContext, site, customFilters, cosmetic) { next ->
+                if (isDestroyed || isFinishing) return@prepare
+                if (next != null) replaceFilters?.invoke(next)
+                if (manual) toast(when {
+                    next == null -> "Could not apply new filters."
+                    failures > 0 -> "Filters applied. Kept saved copies for $failures lists."
+                    else -> "All seven lists are up to date."
+                })
+            }
+        }
+    }
+
+    private fun filterStatus() {
+        val session = blocker
+        val summary = label(16f).apply {
+            text = when {
+                session == null && browser == null -> "Preparing uBlock Origin filters…"
+                session == null -> "The WebView sandbox is unavailable. Built-in filters are active."
+                else -> "%,d network rules\n%,d requests blocked this session\n\nCosmetic filtering %s\n\n%s".format(
+                    session.count, session.blocked.get(), if (session.cosmeticScript.isEmpty()) "off" else "on",
+                    if (UBlock.updating) "Checking for updates…" else "Seven lists, including EasyList, EasyPrivacy and uBlock Quick fixes.")
+            }
+        }
+        panel("uBlock Origin", summary, "Update lists", cancel = "Close") {
+            if (UBlock.updating) toast("Already checking for updates.")
+            else {
+                toast("Checking seven filter lists…")
+                refreshFilters(true)
+            }
+            true
         }
     }
 
@@ -684,6 +767,7 @@ class BrowserActivity : Activity() {
     private fun disposeBrowser() {
         val web = browser ?: return
         browser = null
+        replaceFilters = null
         web.stopPlayback()
         content.removeView(web)
         web.destroy()

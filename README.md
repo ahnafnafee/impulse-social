@@ -25,7 +25,9 @@ Open messages and subscriptions directly. Hide feeds, short videos, and ads on y
 
 [Download the latest signed APK](https://github.com/ahnafnafee/impulse-social/releases/latest/download/impulse-social-android-universal.apk) for Android 8.0 or later on ARM64 and x86-64. [Releases](https://github.com/ahnafnafee/impulse-social/releases) include checksums and build provenance. Debug installations use a different signing key. [Installation and verification](docs/user-guide.md#android)
 
-To build a debug APK on Windows, [set up the Android toolchain](docs/user-guide.md#build-from-source-on-windows) and run these commands in PowerShell from the repository root.
+Use **Settings → Check for updates** to check for a newer signed APK. Android asks before installing it. [How updates work](docs/user-guide.md#app-updates)
+
+To build a debug APK on Windows, [set up the Android toolchain](docs/user-guide.md#build-from-source-on-windows), including Node.js and npm, and run these commands in PowerShell from the repository root.
 
 ```powershell
 rustup target add x86_64-linux-android aarch64-linux-android
@@ -71,7 +73,8 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in be
 - [Play YouTube in the background](docs/user-guide.md#youtube) on Android and filter player ads on your device.
 - [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs and Reels rows, or [tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
 - [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.
-- [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts), write CSS selectors, or block ad domains inside Android WebView.
+- [Filter requests and hide ads with uBlock Origin](docs/user-guide.md#ublock-origin-on-android) in all nine Android spaces. Tap the shield to see blocked requests or refresh the seven lists.
+- [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts) or write custom CSS selectors.
 - [Set an optional timer](docs/user-guide.md#timer-and-daily-goal) and track seven days of activity against your daily goal.
 - [Choose your Home shortcuts and theme](docs/user-guide.md#customize-home-and-appearance), including Material You, GitHub dark, Slack aubergine and high-contrast options.
 - [Name and switch Android profiles](docs/user-guide.md#switch-accounts-on-android) to keep accounts separate on each site.

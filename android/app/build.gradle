@@ -23,6 +23,28 @@ def bundleAssets = tasks.register('bundleImpulseAssets', Sync) {
     into layout.buildDirectory.dir('generated/impulseAssets')
 }
 
+def uboDir = file('../../tools/ublock')
+def installUbo = tasks.register('installUbo', Exec) {
+    workingDir uboDir
+    inputs.files fileTree(uboDir) { include 'package*.json' }
+    outputs.file new File(uboDir, 'node_modules/.package-lock.json')
+    def npm = System.getProperty('os.name').startsWith('Windows') ? ['cmd', '/c', 'npm.cmd'] : ['npm']
+    commandLine npm + ['ci', '--ignore-scripts', '--no-audit', '--no-fund']
+}
+def bundleUbo = tasks.register('bundleUbo', Exec) {
+    dependsOn installUbo
+    workingDir uboDir
+    inputs.files fileTree(uboDir) { include 'package*.json', 'engine.js', 'build.mjs' }
+    outputs.dir layout.buildDirectory.dir('generated/ublock')
+    commandLine 'node', 'build.mjs'
+}
+def testUbo = tasks.register('testUbo', Exec) {
+    dependsOn bundleUbo
+    workingDir uboDir
+    commandLine 'node', 'test.mjs'
+}
+tasks.withType(Test).configureEach { dependsOn testUbo }
+
 android {
     namespace 'org.impulse.social'
     compileSdk 36
@@ -38,12 +60,16 @@ android {
     sourceSets {
         main.kotlin.srcDir layout.buildDirectory.dir('generated/runeHost').get().asFile
         main.assets.srcDir layout.buildDirectory.dir('generated/impulseAssets').get().asFile
+        main.assets.srcDir layout.buildDirectory.dir('generated/ublock').get().asFile
     }
 }
 
 dependencies {
     implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'androidx.javascriptengine:javascriptengine:1.1.1'
+    implementation 'com.google.android.play:app-update:2.1.0'
+    implementation 'androidx.core:core:1.17.0'
     testImplementation 'junit:junit:4.13.2'
 }
 
-tasks.named('preBuild').configure { dependsOn bundleAssets, stageRune }
+tasks.named('preBuild').configure { dependsOn bundleAssets, stageRune, bundleUbo }

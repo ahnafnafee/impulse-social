@@ -1014,7 +1014,7 @@ fn filters(s: &State) -> El {
         "Hide stories",
     ][site];
     let ads = if cfg!(target_os = "android") {
-        "Block ads"
+        "Block ads with uBlock Origin"
     } else {
         "Hide sponsored posts"
     };
@@ -1102,7 +1102,7 @@ fn filters(s: &State) -> El {
                 .w_full()
                 .gap(4.)
                 .child(switch!(stories, stories, 6, 0, 6))
-                .child(switch!(ads, "Block sponsored messages", 3, 1, 6))
+                .child(switch!(ads, ads, 3, 1, 6))
                 .child(switch!(nav, "Hide discovery links", 8, 2, 6))
                 .child(switch!(autoplay, "Stop autoplay", 7, 3, 6))
                 .child(switch!(compact, "Shrink media", 9, 4, 6))
@@ -1140,6 +1140,13 @@ fn filters(s: &State) -> El {
                     .child(switch!(compact, "Shrink media", 9, 1, 3))
                     .child(switch!(gray, "Grayscale", 2, 2, 3)),
             )
+    };
+    let panel = if cfg!(target_os = "android") && f.ads {
+        panel.child(heading("uBlock Origin"))
+            .child(switch!(cosmetic, "Cosmetic filtering", 11, 0, 1))
+            .child(label("Hide page elements using filter lists. Tap the shield while browsing to check for updates.", 14., 450., sub()).w_full().wrap())
+    } else {
+        panel
     };
     let panel = if cfg!(target_os = "android") && site == 1 {
         panel.child(heading("Playback")).child(switch!(
@@ -1183,7 +1190,7 @@ fn custom(s: &State, pad: f32, keyboard: bool) -> El {
     if !keyboard {
         page=page.child(label(format!("{} - Saved automatically",SITES[i]),16.,600.,pine()))
         .child(label(if muted {"Enter one word, phrase or @account per line to hide matching posts."} else if cfg!(target_os="android"){
-            "Enter one CSS selector per line to hide matching elements. With ad blocking on, use ||example.com^ to block a domain."
+            "One CSS selector or uBlock rule per line. Try ||example.com^ to block a domain or ##.sponsor to hide a page element."
         }else{"Enter one CSS selector per line to hide matching elements."},15.,450.,sub()).w_full().wrap());
     }
     if !s.error.is_empty() {
@@ -1348,7 +1355,7 @@ fn filter_summary(s: &State, i: usize) -> String {
 }
 
 fn settings(s: &State) -> El {
-    col()
+    let page = col()
         .w_full()
         .gap(16.)
         .child(
@@ -1367,8 +1374,30 @@ fn settings(s: &State) -> El {
             "shown",
             "Shown on Home",
             visible_spaces(s).count(),
-        ))
-        .child(title("Daily goal"))
+        ));
+    #[cfg(target_os = "android")]
+    let page = page.child(
+        tap(
+            group(0, 1).h(58.).px(16.),
+            "check-updates",
+            "Check for updates",
+        )
+        .on_press(|s: &mut State| {
+            let Some((path, _)) = &s.storage else {
+                return;
+            };
+            let tmp = path.with_file_name("check-updates.tmp");
+            if std::fs::write(&tmp, b"check")
+                .and_then(|_| std::fs::rename(&tmp, path.with_file_name("check-updates")))
+                .is_err()
+            {
+                s.error = "Could not start the update check.".into();
+            }
+        })
+        .child(label("Check for updates", 17., 600., ink()).grow(1.))
+        .child(line(CHEVRON_RIGHT, pine())),
+    );
+    page.child(title("Daily goal"))
         .child(segments(&[15, 30, 45, 60], s.goal, true))
         .child(
             label(

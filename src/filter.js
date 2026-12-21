@@ -172,7 +172,7 @@ function installFocus(options) {
         for (const line of custom.split(/\r?\n/)) {
             const selector = line.trim();
             // Accept only complete selectors. Network rules are handled by Android.
-            if (!selector || selector.startsWith("||") || /[{};@\\]|\/\*/.test(selector)) continue;
+            if (!selector || /^[|!/@]/.test(selector) || /##|#\?#|[{};@\\]|\/\*/.test(selector)) continue;
             try {
                 document.querySelector(selector);
                 hide.push(selector);

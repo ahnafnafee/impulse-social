@@ -1,0 +1,1 @@
+{"name":"impulse-ublock","private":true,"type":"module","dependencies":{"@gorhill/ubo-core":"0.1.30","core-js-pure":"3.52.0","esbuild":"0.28.2","fast-text-encoding":"1.0.6"}}

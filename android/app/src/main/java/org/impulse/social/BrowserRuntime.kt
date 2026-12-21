@@ -38,6 +38,7 @@ internal object BrowserRuntime {
         started = true
         worker.execute { assets(context) }
         startEngine(context)
+        UBlock.warm(context)
     }
 
     // flush() can block on disk. Keep the profile manager alive until it completes,

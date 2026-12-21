@@ -117,6 +117,7 @@ jobs:
       attestations: write
     env:
       TAG: v${{ needs.android.outputs.version }}
+      VERSION_CODE: ${{ needs.android.outputs.code }}
       PREVIOUS: ${{ needs.android.outputs.previous }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -150,6 +151,9 @@ jobs:
           unzip -tq "$apk"
           cd dist
           sha256sum impulse-social-android-universal.apk > SHA256SUMS
+          jq -n --arg version "${TAG#v}" --argjson code "$VERSION_CODE" \
+            --arg sha256 "$(cut -d' ' -f1 SHA256SUMS)" \
+            '{version:$version, code:$code, sha256:$sha256}' > update.json
       - name: Attest the signed APK
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
@@ -167,4 +171,4 @@ jobs:
           args=()
           if [[ -n "$PREVIOUS" ]]; then args+=(--notes-start-tag "$PREVIOUS"); fi
           gh release create "$TAG" --target "$GITHUB_SHA" --title "Impulse Social $TAG" --notes-file "$notes" --generate-notes "${args[@]}" --latest \
-            dist/impulse-social-android-universal.apk dist/SHA256SUMS dist/provenance.sigstore.json
+            dist/impulse-social-android-universal.apk dist/update.json dist/SHA256SUMS dist/provenance.sigstore.json

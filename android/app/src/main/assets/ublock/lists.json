@@ -1,0 +1,44 @@
+[
+  {
+    "path": "filters/filters.min.txt",
+    "title": "uBlock filters",
+    "updated": "Sun, 20 Dec 2026 20:44:31 +0000",
+    "sha256": "6133f9394ce8ce7e61a887c32f29c85b28fcdfc668e5d1e4e72483449b8313fd"
+  },
+  {
+    "path": "filters/quick-fixes.min.txt",
+    "title": "uBlock filters – Quick fixes",
+    "updated": "Sun, 20 Dec 2026 14:26:53 +0000",
+    "sha256": "679f2f1300782357dbff7b4762dc152f51527c3ec383eaf851d660d0ab27c5e0"
+  },
+  {
+    "path": "filters/badware.min.txt",
+    "title": "uBlock filters – Badware risks",
+    "updated": "Fri, 18 Dec 2026 13:44:22 +0000",
+    "sha256": "7e7cd7fae29e2992993898b1ca740b4a354c4bb8b7e60027d1bd0ef6e4fa7b39"
+  },
+  {
+    "path": "filters/privacy.min.txt",
+    "title": "uBlock filters – Privacy",
+    "updated": "Sun, 20 Dec 2026 10:16:25 +0000",
+    "sha256": "36c1954642c07e5b13361ed3fc795c0be28ae4ff0014396e8b497067e30ca9e5"
+  },
+  {
+    "path": "filters/unbreak.min.txt",
+    "title": "uBlock filters – Unbreak",
+    "updated": "Tue, 15 Dec 2026 07:12:39 +0000",
+    "sha256": "97301e9287cec2351289615b541a08fab2a6b902a49780763271c7e5646f826b"
+  },
+  {
+    "path": "thirdparties/easylist.txt",
+    "title": "EasyList",
+    "updated": "Sun, 20 Dec 2026 19:35:14 +0000",
+    "sha256": "e0705372dbebba4e75c6e08553a0b40fc61378e7019cb664c5b6ab9f275e39b1"
+  },
+  {
+    "path": "thirdparties/easyprivacy.txt",
+    "title": "EasyPrivacy",
+    "updated": "Sun, 20 Dec 2026 19:35:14 +0000",
+    "sha256": "77682b30830eae22b6ea845ebbd1ed69b38aa4dcd5fcf62b03b2eacb4d74b182"
+  }
+]

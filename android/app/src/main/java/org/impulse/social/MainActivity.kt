@@ -15,10 +15,13 @@ class MainActivity : RuneActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
     private val request by lazy { File(filesDir, "session.json") }
+    private val updates by lazy { AppUpdates(this) }
+    private val checkUpdates by lazy { File(filesDir, "check-updates") }
 
     // Rust publishes a complete request by atomic rename into private storage.
     private var watching = false
     private val launch = Runnable {
+        if (watching && checkUpdates.delete()) updates.check(true)
         if (watching && request.isFile) {
             val session = request.readText()
             if (request.delete()) {
@@ -34,7 +37,7 @@ class MainActivity : RuneActivity() {
     private val watch by lazy {
         object : FileObserver(filesDir.absolutePath, FileObserver.MOVED_TO) {
             override fun onEvent(event: Int, path: String?) {
-                if (path == "session.json") handler.post(launch)
+                if (path == request.name || path == checkUpdates.name) handler.post(launch)
             }
         }
     }
@@ -65,9 +68,11 @@ class MainActivity : RuneActivity() {
         watching = true
         watch.startWatching()
         handler.post(launch) // Also consume requests published while paused.
+        updates.resume()
     }
 
     override fun onPause() {
+        updates.pause()
         watching = false
         watch.stopWatching()
         handler.removeCallbacks(launch)

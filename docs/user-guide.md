@@ -1,6 +1,6 @@
 # Impulse Social user guide
 
-Impulse Social is an open-source Android app with a Windows companion. Tap a network to open the page you chose for it. Filtering runs on your device. There is no Impulse backend, account, subscription, trial, or remote configuration.
+Impulse Social is an open-source Android app with a Windows companion. Tap a network to open the page you chose for it. Filtering runs on your device without an Impulse server or account. Android checks upstream sources directly for app and filter updates.
 
 ## Screenshots
 
@@ -127,7 +127,24 @@ The app skips recognized messaging pages when matching muted entries. Your accou
 
 The app saves **Custom rules** automatically. Enter one CSS selector per line. For example, `article .suggested-post` hides elements with the class `suggested-post` inside an article. Enter only the selector. Invalid or unsupported rules are skipped. If content disappears unexpectedly, remove the rule and reopen the site.
 
-Ad filtering hides recognized ad elements and sponsored posts on both platforms. On Android it also blocks requests to a bundled set of ad domains. With ad filtering on, put `||example.com^` on its own line to block resources from that host and its subdomains. This syntax applies to Android WebView subresources only. It leaves top-level navigation alone. Full ad-block filter lists and script rules are unsupported.
+Ad filtering hides recognized ad elements and sponsored posts on both platforms. Android also checks requests made by the page.
+
+### uBlock Origin on Android
+
+Open **Settings → Filters by space**, choose any of the nine sites, and enable **Block ads with uBlock Origin**. Leave **Cosmetic filtering** on to hide page elements with list selectors. Turn it off to keep network filtering while troubleshooting a missing element. **Pause all filters** disables both for that space.
+
+Tap the shield while browsing to see how many requests uBlock has blocked this session. **Update lists** checks all seven lists and applies changes to the open page without reloading it. It cannot undo requests that have already finished. When you open a filtered space, Impulse checks for Quick fixes after six hours and other updates after 24 hours. The app downloads EasyList, EasyPrivacy, uBlock filters, Quick fixes, Badware risks, Privacy and Unbreak directly from [uAssetsCDN](https://github.com/uBlockOrigin/uAssetsCDN). If a download fails, the last saved or bundled copy stays available.
+
+Add one rule per line under **Custom rules**. Each space keeps its own rules.
+
+| Rule | Effect |
+| --- | --- |
+| `||cdn.example.org^$script,third-party` | Block third-party scripts from this domain and its subdomains. |
+| `@@||cdn.example.org/allowed.js$script` | Allow one script through that block. |
+| `facebook.com##.example-sponsored` | Hide elements with this class on Facebook. |
+| `reddit.com#@#.example-sponsored` | Exempt this exact selector on Reddit. |
+
+Impulse runs the [uBlock Origin](https://github.com/gorhill/uBlock) network engine in an Android JavaScript sandbox. It checks subresources exposed by WebView and leaves page navigation to the app. The cosmetic layer supports CSS, exceptions, selected procedural filters such as `:has-text()` and `:upward()`, and a limited form of `json-prune`. The full extension interface, arbitrary scriptlets and response rewriting are unavailable. Devices without a compatible sandbox retain built-in blocking and custom CSS.
 
 Filters work only inside the app. Other browsers and native social apps are unaffected. Site layouts, languages, and routes change, so filters can miss content or hide wanted items. Blocking a resource can break part of a page.
 
@@ -150,9 +167,15 @@ gh attestation verify impulse-social-android-universal.apk --repo ahnafnafee/imp
 
 The signing certificate's SHA-256 fingerprint is `bf190023294031f406fc824582ae532e58e1019d81bc226a1010a1f13da7390e`.
 
+### App updates
+
+Choose **Settings → Check for updates** to check immediately. Signed builds also check when returning to the dashboard after six hours. GitHub builds read the latest release's `update.json`. Tap **Download update** to fetch the APK. Impulse checks its checksum, package, version and signing certificate before Android asks you to install it. Android may first ask you to allow installs from Impulse. Debug builds can check the latest version but cannot install the release over their different signing key.
+
+For installations delivered by Google Play, Impulse uses Play's immediate update dialog when available and resumes interrupted updates. The public APK linked here uses GitHub Releases.
+
 ### Build from source on Windows
 
-Install Rustup with MSVC C++ build tools, JDK 17, Android SDK Platform 36, platform-tools, and NDK 29.0.13599879. Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the SDK. In PowerShell from the repository root, run
+Install Rustup with MSVC C++ build tools, Node.js 22 or 24 with npm, JDK 17, Android SDK Platform 36, platform-tools, and NDK 29.0.13599879. Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the SDK. In PowerShell from the repository root, run
 
 ```powershell
 rustup target add x86_64-linux-android aarch64-linux-android
