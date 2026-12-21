@@ -85,10 +85,10 @@ internal class AppUpdates(private val activity: Activity) {
             offer(it)
             return
         }
-        if (fromPlay || !BuildConfig.DEBUG) check(false)
+        if (fromPlay || !BuildConfig.DEBUG) checkForUpdates(false)
     }
 
-    fun check(manual: Boolean) {
+    fun checkForUpdates(manual: Boolean) {
         if (busy) {
             if (manual) toast("An update check is in progress.")
             return

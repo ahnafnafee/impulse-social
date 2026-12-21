@@ -21,7 +21,7 @@ class MainActivity : RuneActivity() {
     // Rust publishes a complete request by atomic rename into private storage.
     private var watching = false
     private val launch = Runnable {
-        if (watching && checkUpdates.delete()) updates.check(true)
+        if (watching && checkUpdates.delete()) updates.checkForUpdates(true)
         if (watching && request.isFile) {
             val session = request.readText()
             if (request.delete()) {
