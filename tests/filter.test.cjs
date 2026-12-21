@@ -230,8 +230,8 @@ test("the feed shield stops new playback without repeated document scans", () =>
 });
 
 test("Reddit grayscale keeps field contrast with Adblock off and leaves original colors alone", () => {
-    const fieldContrast = readFileSync(require.resolve("../android/app/src/main/assets/field-contrast.css"), "utf8");
-    const options = {site:"Reddit", home:"https://www.reddit.com/", ads:false, fieldContrast};
+    const webContrast = readFileSync(require.resolve("../android/app/src/main/assets/web-contrast.css"), "utf8");
+    const options = {site:"Reddit", home:"https://www.reddit.com/", ads:false, webContrast};
     const {style} = page({...options, gray:true});
     assert.match(style.textContent, /grayscale\(1\)/);
     assert.match(style.textContent, /background-color: Canvas !important/);
@@ -241,6 +241,8 @@ test("Reddit grayscale keeps field contrast with Adblock off and leaves original
     // Reddit's shadow DOM reads the host's variables rather than the input background.
     assert.match(style.textContent, /--color-input-secondary: var\(--impulse-field\) !important/);
     assert.match(style.textContent, /--color-input-secondary-hover: var\(--impulse-hover\) !important/);
+    assert.match(style.textContent, /\.credit-bar-nameplate-container a,[^{]+\{\s*color: CanvasText !important/);
+    assert.match(style.textContent, /\.rpl-metadata-group,[^{]+\{\s*color: CanvasText !important/);
     assert.doesNotMatch(page({...options,gray:false}).style.textContent, /CanvasText|grayscale/);
 });
 

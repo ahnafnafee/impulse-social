@@ -167,6 +167,8 @@ struct State {
     home_defaults: bool,
     goal: u32,
     #[serde(skip)]
+    goal_editor: rune::TextEdit,
+    #[serde(skip)]
     expanded: bool,
     #[serde(skip)]
     bloom: Option<Instant>,
@@ -214,6 +216,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             goal: 30,
+            goal_editor: rune::TextEdit::new(""),
             home_defaults: true,
             expanded: false,
             bloom: None,
@@ -245,7 +248,7 @@ impl State {
     fn back_target(&self) -> Option<usize> {
         match self.page {
             1..=3 => Some(0),
-            5..=7 | 9 | 11 => Some(self.previous_page),
+            5..=7 | 9 | 11 | 12 => Some(self.previous_page),
             8 | 10 => Some(2),
             _ => None,
         }

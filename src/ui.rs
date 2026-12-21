@@ -213,7 +213,7 @@ fn go_back(s: &mut State, tx: &mut rune::Tx) {
 
 fn header(s: &State) -> El {
     let head = row().w_full().h(48.).gap(10.).center_y();
-    if matches!(s.page, 3 | 5..=11) {
+    if matches!(s.page, 3 | 5..=12) {
         return head
             .child(
                 tap(
@@ -234,6 +234,7 @@ fn header(s: &State) -> El {
                     9 => "Shown on Home",
                     10 => "Appearance",
                     11 => "Start page",
+                    12 => "Custom daily goal",
                     _ => "Space settings",
                 })
             });
@@ -339,7 +340,13 @@ fn budget(s: &State, width: f32, reduced: bool) -> El {
             dots = dots.rounded_rect([x, 0., w, 10.], w * 0.5, pine());
         }
     }
-    let small_value = value.len() > 6 || compact;
+    let value_size = if value.len() >= 8 {
+        34.
+    } else if value.len() > 6 || compact {
+        40.
+    } else {
+        50.
+    };
     let caption = if used > s.goal * 60 {
         format!("{} used today", short_time(used))
     } else if used > 0 && used < 60 {
@@ -355,12 +362,7 @@ fn budget(s: &State, width: f32, reduced: bool) -> El {
                 .child(label(heading, if compact { 15. } else { 16. }, 600., ink()))
                 .child(line(arrow, ink()).size(18., 18.)),
         )
-        .child(label(
-            value,
-            if small_value { 40. } else { 50. },
-            690.,
-            ink(),
-        ))
+        .child(label(value, value_size, 690., ink()))
         .child(space())
         .child(canvas(dots.view_box(153., 10.)).size(153., 10.))
         .child(label(caption, 14., 500., ink()));
@@ -376,7 +378,7 @@ fn budget(s: &State, width: f32, reduced: bool) -> El {
         .radius(24.)
         .fill(surface())
         .child(label("Daily goal", 18., 620., ink()))
-        .child(segments(&[15, 30, 45, 60], s.goal, true));
+        .child(goal_controls(s));
     let summary = if let Some((i, &seconds)) = s
         .today
         .iter()
@@ -509,6 +511,99 @@ fn home(s: &State, w: f32, reduced: bool) -> El {
             col().w_full().gap(4.).children(rows)
         })
 }
+fn set_daily_goal(s: &mut State, minutes: u32) {
+    s.goal = minutes;
+    if s.page == 0 {
+        s.bloom = Some(std::time::Instant::now());
+    }
+    s.save();
+}
+
+fn goal_controls(s: &State) -> El {
+    let presets = [15, 30, 45, 60];
+    let custom = !presets.contains(&s.goal);
+    let mut edit = tap(
+        row()
+            .w_full()
+            .h(48.)
+            .center_y()
+            .px(14.)
+            .gap(8.)
+            .radius(16.)
+            .fill(if custom { mint() } else { soft() }),
+        "custom-goal",
+        &format!("Custom daily goal, currently {} minutes", s.goal),
+    )
+    .on_press(|s: &mut State, tx: &mut rune::Tx| {
+        tx.instant();
+        s.previous_page = s.page;
+        s.goal_editor = rune::TextEdit::new(&s.goal.to_string());
+        s.page = 12;
+        tx.focus_when_shown("goal-minutes", false);
+        tx.select_all_text("goal-minutes");
+    })
+    .child(label("Custom goal", 15., 600., ink()).grow(1.));
+    if custom {
+        edit = edit.child(label(format!("{} min", s.goal), 15., 600., ink()));
+    }
+    col()
+        .w_full()
+        .gap(6.)
+        .child(segments(&presets, s.goal, true))
+        .child(edit.child(line(CHEVRON_RIGHT, ink())))
+}
+
+fn goal_minutes(text: &str) -> Option<u32> {
+    let value = text.trim();
+    if !value.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok().filter(|m| (1..=1440).contains(m))
+}
+
+fn goal_picker(s: &State) -> El {
+    let value = goal_minutes(&s.goal_editor.text);
+    let mut save = row().w_full().h(52.).center().radius(26.).fill(soft());
+    let hint = if let Some(minutes) = value {
+        save = tap(save.fill(pine()), "save-goal", "Save daily goal").on_press(
+            move |s: &mut State, tx: &mut rune::Tx| {
+                go_back(s, tx);
+                set_daily_goal(s, minutes);
+            },
+        );
+        let (status, amount, _) = daily_status(minutes, s.today.iter().sum());
+        label(format!("{status} · {amount}"), 15., 540., sub())
+    } else {
+        label("Enter a whole number from 1 to 1,440.", 15., 540., error())
+    };
+    col()
+        .w_full()
+        .gap(14.)
+        .child(label("Minutes per day", 17., 600., ink()))
+        .child(
+            rune::text_input(&s.goal_editor, TextStyle::new(24., 600.))
+                .key("goal-minutes")
+                .label("Daily goal in minutes")
+                .input_mode(rune::InputMode::Numeric)
+                .placeholder("1–1440", sub())
+                .w_full()
+                .h(64.)
+                .padding(14.)
+                .radius(18.)
+                .border(2., pine())
+                .fill(surface())
+                .color(ink())
+                .on_edit(|s: &mut State| &mut s.goal_editor),
+        )
+        .child(hint.w_full().wrap())
+        .child(save.child(label(
+            "Save goal",
+            16.,
+            600.,
+            if value.is_some() { on_accent() } else { sub() },
+        )))
+}
+
 fn segments(values: &[u32], current: u32, goal: bool) -> El {
     row()
         .w_full()
@@ -526,11 +621,7 @@ fn segments(values: &[u32], current: u32, goal: bool) -> El {
             )
             .on_press(move |s: &mut State| {
                 if goal {
-                    s.goal = v;
-                    if s.page == 0 {
-                        s.bloom = Some(std::time::Instant::now());
-                    }
-                    s.save()
+                    set_daily_goal(s, v);
                 } else {
                     s.minutes = v;
                     s.save()
@@ -1398,7 +1489,7 @@ fn settings(s: &State) -> El {
         .child(line(CHEVRON_RIGHT, pine())),
     );
     page.child(title("Daily goal"))
-        .child(segments(&[15, 30, 45, 60], s.goal, true))
+        .child(goal_controls(s))
         .child(
             label(
                 "Goals reset at midnight and never block access.",
@@ -1661,7 +1752,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(custom(s, padding, keyboard > 0.));
     }
     let mut body = col().w_full().gap(18.).px(padding).pb(20.);
-    let root = if matches!(s.page, 3 | 7..=11) {
+    let root = if matches!(s.page, 3 | 7..=12) {
         root.child(col().w_full().px(padding).pt(16.).pb(14.).child(header(s)))
     } else {
         body = body.pt(20.).child(header(s));
@@ -1679,6 +1770,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         9 => visibility(s),
         10 => appearance(s, cx.system_dark()),
         11 => start_picker(s),
+        12 => goal_picker(s),
         _ => session(s),
     });
     let root = root.child(
@@ -1723,6 +1815,51 @@ mod tests {
         assert_eq!(daily_status(30, 1800).2, 0.);
         assert_eq!(daily_status(30, 1860).1, "1 min");
         assert_eq!(daily_status(30, 1860).0, "Over today's goal");
+    }
+
+    #[test]
+    fn custom_goal_bounds_and_persistence() {
+        for invalid in ["", "0", "1441", "3.5", "-2", "+9", "4294967296"] {
+            assert_eq!(goal_minutes(invalid), None);
+        }
+        assert_eq!(goal_minutes(" 1 "), Some(1));
+        assert_eq!(goal_minutes("1440"), Some(1440));
+        let mut state = State::default();
+        state.minutes = 10;
+        set_daily_goal(&mut state, 87);
+        let saved = serde_json::to_string(&state).unwrap();
+        let loaded: State = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.goal, 87);
+        assert_eq!(loaded.minutes, 10);
+        assert_eq!(daily_status(loaded.goal, 120).1, "85 min");
+    }
+
+    #[test]
+    fn custom_goal_returns_to_its_source_and_back_discards_edits() {
+        for page in [0, 2] {
+            let mut rt = mobile(page);
+            let press = |rt: &mut Runtime<State>, key: &str| {
+                let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(1. / 60.);
+            };
+            if page == 0 {
+                press(&mut rt, "daily-card");
+            }
+            press(&mut rt, "custom-goal");
+            assert_eq!(rt.state.page, 12);
+            rt.state.goal_editor = rune::TextEdit::new("87");
+            rt.frame(1. / 60.);
+            press(&mut rt, "save-goal");
+            assert_eq!((rt.state.page, rt.state.goal), (page, 87));
+            press(&mut rt, "custom-goal");
+            rt.state.goal_editor = rune::TextEdit::new("0");
+            rt.frame(1. / 60.);
+            assert!(rt.find("save-goal").is_none());
+            press(&mut rt, "back");
+            assert_eq!((rt.state.page, rt.state.goal), (page, 87));
+        }
     }
 
     #[test]
@@ -1800,7 +1937,7 @@ mod tests {
             assert_eq!(rt.state.page, page);
         }
         assert!(!rt.back_gesture(Committed));
-        for page in [1, 3, 5, 6, 9, 10, 11] {
+        for page in [1, 3, 5, 6, 9, 10, 11, 12] {
             let mut rt = mobile(page);
             rt.state.previous_page = 3;
             assert!(rt.back_gesture(Committed));

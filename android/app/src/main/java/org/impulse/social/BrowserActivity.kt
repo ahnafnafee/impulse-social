@@ -241,7 +241,7 @@ class BrowserActivity : Activity() {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
             if (!darkPage && filters.enabled && options.optBoolean("gray")) {
-                options.put("fieldContrast", bundle.fieldContrast)
+                options.put("webContrast", bundle.webContrast)
             }
             buildString {
                 append("(() => { if (window !== window.top || window.__impulseInstalled || !")
@@ -257,7 +257,7 @@ class BrowserActivity : Activity() {
                     append(bundle.darkReader)
                     // Dark Reader installs its fixes inside shadow roots as well as the document.
                     append("\nexports.enable({brightness:100,contrast:100},")
-                    append(JSONObject().put("css", ":root, :host { color-scheme: dark !important; }\n" + bundle.fieldContrast))
+                    append(JSONObject().put("css", ":root, :host { color-scheme: dark !important; }\n" + bundle.webContrast))
                     append(");})();\n")
                 }
                 append("})()")

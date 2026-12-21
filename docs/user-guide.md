@@ -152,6 +152,8 @@ Filters work only inside the app. Other browsers and native social apps are unaf
 
 ## Timer and daily goal
 
+On Home, tap the flower card, or open **Settings → Daily goal**. Choose a preset or tap **Custom goal** and enter 1 to 1,440 whole minutes. The preview accounts for time already used today. Tap **Save goal** to keep the new daily target or go back to cancel. Changing your goal leaves your session timer and recorded activity intact.
+
 Tap the flower card on Home to adjust the daily goal, see which site took the most time today, or open weekly activity. The comparison uses previous days with recorded usage in the seven-day window. The dots show remaining time, including partial intervals. In the last minute the card shows seconds, then shows any time over the goal. The flower responds to taps and completed sessions and respects reduced motion.
 
 Scroll to the bottom of a site's settings to find **Timer for all spaces**. The session timer is shared across networks and defaults to **Off**. Choose 5, 10, 15, or 30 minutes to close the window automatically. Send any drafts before time runs out. The dashboard tracks progress toward a daily goal using only visits through Impulse Social. Time spent with the browser in the background counts toward the goal. The default goal is 30 minutes. Change it in **Settings** and check the last seven days in **Activity**.

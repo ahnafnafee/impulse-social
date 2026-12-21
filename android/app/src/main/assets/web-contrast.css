@@ -1,3 +1,15 @@
+/* Reddit can leave light-theme link colors on otherwise dark post headers.
+   Cover both the current nameplate and the older credit bar markup. */
+:is(shreddit-post, shreddit-comment, [slot="credit-bar"]) :is(.rpl-metadata-group, .credit-bar-metadata, .metadata-divider) {
+    color: CanvasText !important;
+    -webkit-text-fill-color: currentColor !important;
+}
+:is(shreddit-post, shreddit-comment, [slot="credit-bar"]) :is(.text-secondary-plain, .credit-bar-nameplate-container a, [data-testid="subreddit-name"], [data-testid="comment_author_link"]),
+[slot="credit-bar"] a:is([href^="/r/"], [href^="/user/"], [href^="/u/"]) {
+    color: CanvasText !important;
+    -webkit-text-fill-color: currentColor !important;
+}
+
 /* Reddit paints the field inside its shadow root with inherited variables.
    The background of the host itself is behind that opaque surface. */
 :is(faceplate-text-input,faceplate-password-input,rpl-text-input) {
