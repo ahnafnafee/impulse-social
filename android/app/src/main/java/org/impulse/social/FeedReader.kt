@@ -15,7 +15,7 @@ import java.net.URI
 
 private val postRoutes = mapOf(
     "YouTube" to Regex("/(?:watch\\?v=[\\w-]+|shorts/[\\w-]+/?)"),
-    "Reddit" to Regex("/(?:r/[\\w+]+/)?comments/\\w+(?:/.*)?"),
+    "Reddit" to Regex("/(?:(?:r/[\\w+]+|(?:u|user)/[\\w-]+)/)?comments/\\w+(?:/.*)?"),
     "Instagram" to Regex("/(?:[\\w.]+/)?(?:p|reels?)/[\\w-]+/?"),
     "Facebook" to Regex("/(?:" +
         "(?:story|permalink)\\.php\\?story_fbid=[\\w-]+(?:&id=\\d+)?" +
@@ -28,18 +28,29 @@ private val postRoutes = mapOf(
     "TikTok" to Regex("/@[\\w.]+/(?:video|photo)/\\d+/?"),
     "Tumblr" to Regex("/(?:[\\w-]+/\\d+|blog/view/[\\w-]+/\\d+)(?:/[^/?]*)?"),
 )
-private val shortRoute = Regex("/(?:reels?|shorts|video)/")
+private val reelPath = Regex("^/(?:[\\w.]+/)?reels?/")
+private val clipPath = Regex("^/@[\\w.]+/video/")
+
+internal fun Site.readerShortRoute(path: String) = when (name) {
+    "YouTube" -> path.startsWith("/shorts/")
+    "Instagram", "Facebook" -> reelPath.containsMatchIn(path)
+    "TikTok" -> clipPath.containsMatchIn(path)
+    else -> false
+}
+
+private fun Site.readerOrigin(uri: URI): Boolean {
+    val domain = when (uri.host.substringBefore('.')) {
+        "m", "www", "old" -> uri.host.substringAfter('.')
+        else -> uri.host
+    }
+    return domain == name.lowercase() + ".com" || (name == "Threads" && domain == "threads.net")
+}
 
 /** The document is untrusted. Revalidate links before they reach WebView.loadUrl. */
 internal fun Site.readerLink(page: String, target: String): Boolean {
     if (target.length > 600 || !accepts(page) || !accepts(target)) return false
     val uri = URI(target)
-    if (uri.host != URI(page).host || uri.rawFragment != null || uri.normalize() != uri) return false
-    val domain = when (uri.host.substringBefore('.')) {
-        "m", "www", "old" -> uri.host.substringAfter('.')
-        else -> uri.host
-    }
-    if (domain != name.lowercase() + ".com" && !(name == "Threads" && domain == "threads.net")) return false
+    if (uri.host != URI(page).host || !readerOrigin(uri) || uri.rawFragment != null || uri.normalize() != uri) return false
     if (uri.rawQuery != null && name != "YouTube" && name != "Facebook") return false
     return postRoutes[name]?.matches(uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")) == true
 }
@@ -49,6 +60,7 @@ internal fun Site.readerLink(page: String, target: String): Boolean {
 internal fun Site.readerDetailPage(page: String): Boolean {
     if (!accepts(page)) return false
     val uri = URI(page)
+    if (!readerOrigin(uri) || uri.normalize() != uri) return false
     if (postRoutes[name]?.matches(uri.rawPath) == true) return true
     return when (name) {
         "YouTube" -> uri.rawPath == "/watch" && uri.rawQuery != null
@@ -56,6 +68,28 @@ internal fun Site.readerDetailPage(page: String): Boolean {
             "/photo.php", "/watch", "/watch/", "/video.php") && uri.rawQuery != null
         else -> false
     }
+}
+
+internal enum class ReaderPlayback { TEXT, PLAYER, WAIT, WEBSITE }
+
+/** The feed can know a video is coming before the permalink has mounted its player. */
+internal fun readerPlayback(
+    feedVideo: Boolean, postVideo: Boolean, gif: Boolean, player: Boolean, hidden: Boolean, attempt: Int,
+): ReaderPlayback = when {
+    hidden -> ReaderPlayback.TEXT
+    player -> ReaderPlayback.PLAYER
+    !postVideo && (!feedVideo || gif) -> ReaderPlayback.TEXT
+    attempt < 3 -> ReaderPlayback.WAIT
+    else -> ReaderPlayback.WEBSITE
+}
+
+internal fun Site.readerVideoNotice(hideShorts: Boolean, hideVideo: Boolean): String = when {
+    hideVideo -> "Videos hidden"
+    !hideShorts -> ""
+    name == "Pinterest" -> "Video pins hidden"
+    name == "TikTok" -> "Video clips hidden"
+    name in setOf("Reddit", "Threads", "Tumblr") -> "Video posts hidden"
+    else -> ""
 }
 
 /** A single in-memory snapshot of the current profile's filtered feed. */
@@ -73,13 +107,15 @@ internal class FeedReader(
     private sealed interface Entry
     private data class Post(
         val url: String, val author: String, val title: String, val summary: String,
-        val badge: String, val meta: String, val thumbnail: String?,
+        val badge: String, val meta: String, val video: Boolean, val thumbnail: String?, val poster: String?,
     ) : Entry
-    private data class Photo(val url: String, val index: Int) : Entry
+    private data class Photo(val url: String, val index: Int, val poster: String?) : Entry
     private data class Comment(val author: String, val body: String, val meta: String, val depth: Int) : Entry
     private val compact = options.optBoolean("compact")
     private val gray = options.optBoolean("gray")
     private val hideComments = options.optBoolean("hideComments")
+    private val hideVideo = options.optBoolean("hideVideo")
+    private val allowAnimation = options.optBoolean("allowAnimation", true)
     private val context = web.context
     private val font = BrowserRuntime.assets(context).font
     private val script = BrowserRuntime.assets(context).reader
@@ -121,7 +157,7 @@ internal class FeedReader(
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun areAllItemsEnabled() = false
-        override fun isEnabled(position: Int) = !detail
+        override fun isEnabled(position: Int) = !detail || rows.getOrNull(position) is Photo
         override fun getViewTypeCount() = 3
         override fun getItemViewType(position: Int) = when (rows[position]) {
             is Post -> 0
@@ -133,13 +169,13 @@ internal class FeedReader(
                 is Post -> (recycled as? PostRow ?: PostRow()).apply { bind(row) }
                 is Photo -> (recycled as? ImageView ?: photo()).apply {
                     contentDescription = "Photo ${row.index}"
-                    media.bind(this, row.url, gray)
+                    media.bind(this, row.url, gray, allowAnimation, interactive = true, poster = row.poster)
                 }
                 is Comment -> (recycled as? CommentRow ?: CommentRow()).apply { bind(row) }
             }
     }
 
-    private fun photo() = ImageView(context).apply {
+    private fun photo() = ReaderImageView(context).apply {
         adjustViewBounds = true
         scaleType = ImageView.ScaleType.FIT_CENTER
         maxHeight = dp(620)
@@ -153,6 +189,9 @@ internal class FeedReader(
             ellipsize = TextUtils.TruncateAt.END
         }
         private val badge = label(13f, 550, secondary).apply {
+            setSingleLine()
+            maxEms = 10
+            ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(8), dp(3), dp(8), dp(3))
             background = shape(soft, 10)
         }
@@ -193,8 +232,9 @@ internal class FeedReader(
             summary.setTextColor(if (detail) ink else secondary)
             summary.show(post.summary)
             badge.show(post.badge)
+            badge.setTextColor(if (post.video) accent else secondary)
             meta.show(post.meta)
-            media.bind(thumbnail, post.thumbnail, gray)
+            media.bind(thumbnail, post.thumbnail, gray, allowAnimation, poster = post.poster)
         }
     }
 
@@ -221,6 +261,7 @@ internal class FeedReader(
     private var player = false
     private var inPip = false
     private val heading = label(23f, 650, ink)
+    private val notice = label(13f, 500, secondary)
     private val more = button("Load more").apply { setOnClickListener { scan(0, true) } }
     private val list = ListView(context).apply {
         divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
@@ -230,7 +271,7 @@ internal class FeedReader(
         setOnItemClickListener { _, _, index, _ ->
             val post = rows.getOrNull(index) as? Post ?: return@setOnItemClickListener
             if (detail || page != web.url || !site.readerLink(page, post.url)) return@setOnItemClickListener
-            history = History(page, post.url, rows.filterIsInstance<Post>(),
+            history = History(page, post, rows.filterIsInstance<Post>(),
                 firstVisiblePosition, getChildAt(0)?.top ?: 0)
             hide()
             web.loadUrl(post.url)
@@ -243,14 +284,18 @@ internal class FeedReader(
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(10), 0, dp(10))
-            addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(heading)
+                addView(notice)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(button("Website").apply { setOnClickListener { website() } })
         }, LinearLayout.LayoutParams(-1, -2))
         addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     // Keep one feed for Back. A reloaded feed may only have its first page in the DOM.
-    private data class History(val page: String, val target: String, val posts: List<Post>,
+    private data class History(val page: String, val target: Post, val posts: List<Post>,
                                val position: Int, val offset: Int)
     private var history: History? = null
     private var page = ""
@@ -323,7 +368,9 @@ internal class FeedReader(
         if (!site.accepts(url)) return
         page = url
         val saved = history
-        detail = saved != null && saved.page != page && site.readerDetailPage(url)
+        // A permalink may be opened directly, or Reader may be enabled on it.
+        // Only feed navigation carries an additional post ID to verify.
+        detail = site.readerDetailPage(url)
         if (!detail && saved?.page != page) history = null
         schedule(if (manual) 0L else 450L) { scan(0, false, manual) }
     }
@@ -337,28 +384,33 @@ internal class FeedReader(
         val title = item.optString("title").take(if (detail) 4096 else 320)
         if (title.isBlank() || !site.readerLink(page, url)) return null
         val video = item.optBoolean("video")
-        if (video && options.optBoolean("hideVideo")) return null
-        if (hideShorts && URI(url).rawPath.contains(shortRoute)) return null
+        if (video && hideVideo) return null
+        if (hideShorts && site.readerShortRoute(URI(url).rawPath)) return null
         val images = if (options.optBoolean("hideImages")) null else item.optJSONArray("images")
+        val duration = item.optString("duration").take(12)
         val badge = when {
             detail -> ""
-            item.optString("duration").isNotBlank() -> item.optString("duration").take(12)
-            video -> "Video"
+            video && duration.isNotBlank() -> "Watch · $duration"
+            video -> "Watch"
+            item.optBoolean("gif") && images != null && images.length() > 0 -> "GIF"
             images != null && images.length() > 1 -> "Gallery"
             else -> ""
         }
+        val poster = item.optString("poster").takeIf {
+            images != null && item.optBoolean("gif") && it.length in 1..8192
+        }
         return Post(url, item.optString("author").take(80), title,
             item.optString("summary").take(if (detail) 24000 else 280), badge,
-            item.optString("meta").take(180), if (detail) null else images?.optString(0)?.takeIf {
+            item.optString("meta").take(180), video, if (detail) null else images?.optString(0)?.takeIf {
                 it.isNotBlank() && it.length <= 8192
-            })
+            }, poster)
     }
 
     // YouTube mounts result titles first. Reuse the filtered feed scan without
     // scrolling the document, replacing posts or competing with Load more.
     private fun checkThumbnails(code: String, token: Int, first: Boolean = true) {
         if (site.name != "YouTube" || detail || options.optBoolean("hideImages") ||
-            options.optBoolean("hideVideo") || rows.none { it is Post && it.thumbnail == null }) return
+            hideVideo || rows.none { it is Post && it.thumbnail == null }) return
         fun current() = generation == token && web.isAttachedToWindow && web.url == page &&
             !detail && !player && !inPip && !busy && more.isEnabled
         val check = Runnable {
@@ -400,7 +452,7 @@ internal class FeedReader(
         if (photos != null && !options.optBoolean("hideImages") && !data.optBoolean("player")) {
             for (i in 0 until minOf(photos.length(), 16)) {
                 val url = photos.optString(i)
-                if (url.length in 1..8192) entries.add(Photo(url, i + 1))
+                if (url.length in 1..8192) entries.add(Photo(url, i + 1, post.poster.takeIf { i == 0 }))
             }
         }
         val comments = data.optJSONArray("comments")
@@ -422,7 +474,7 @@ internal class FeedReader(
         more.text = "Loading…"
         val token = generation
         options.put("detail", detail)
-        options.put("target", if (detail) history?.target else null)
+        options.put("target", if (detail) history?.target?.url else null)
         val scroll = append && attempt == 0 && !(detail && hideComments)
         val code = "($script)(\"${site.name}\",$scroll,$hideHome,$hideShorts,$options)"
         web.evaluateJavascript(code) { raw ->
@@ -433,12 +485,28 @@ internal class FeedReader(
                 it.optString("page") == page && it.optBoolean("detail") == detail
             }
             val items = data?.optJSONArray("items")
+            if (detail && site.name == "Reddit" && hideShorts && data?.optBoolean("blockedVideo") == true) {
+                if (view.parent != null) hide()
+                Toast.makeText(context, "Video posts are hidden. Choose Show video posts in the site menu.",
+                    Toast.LENGTH_LONG).show()
+                return@evaluateJavascript
+            }
             val before = rows.size
             val wasPlaying = player
-            // Small feeds and newly opened comments often paint in several passes.
-            val awaitingPlayer = detail && items?.optJSONObject(0)?.optBoolean("video") == true &&
-                data?.optBoolean("player") != true
-            if (!append && attempt == 0 && (awaitingPlayer || !detail && items != null && items.length() in 1..3)) {
+            // Do not cover or pause an unmounted, embedded or unsupported player.
+            val item = items?.optJSONObject(0)
+            val playback = if (detail) readerPlayback(
+                feedVideo = history?.target?.video == true || wasPlaying,
+                postVideo = item?.optBoolean("video") == true,
+                gif = item?.optBoolean("gif") == true, player = data?.optBoolean("player") == true,
+                hidden = hideVideo, attempt = attempt,
+            ) else ReaderPlayback.TEXT
+            if (playback == ReaderPlayback.WAIT) {
+                schedule(650L * (attempt + 1)) { scan(attempt + 1, append, manual) }
+                return@evaluateJavascript
+            }
+            if (playback == ReaderPlayback.WEBSITE) return@evaluateJavascript hide()
+            if (!append && attempt == 0 && !detail && items != null && items.length() in 1..3) {
                 schedule(800L) { scan(1, false, manual) }
                 return@evaluateJavascript
             }
@@ -447,7 +515,7 @@ internal class FeedReader(
                 if (entries.isNotEmpty()) {
                     rows.clear()
                     rows.addAll(entries)
-                    player = data.optBoolean("player") && !options.optBoolean("hideVideo")
+                    player = playback == ReaderPlayback.PLAYER
                 }
             } else if (items != null) {
                 val seen = rows.filterIsInstance<Post>().mapTo(HashSet()) { it.url }
@@ -486,6 +554,7 @@ internal class FeedReader(
                 else -> "Load more"
             }
             heading.text = if (detail) "Post" else "Reader"
+            notice.show(if (detail) "" else site.readerVideoNotice(hideShorts, hideVideo))
             adapter.notifyDataSetChanged()
             if (view.parent == null) {
                 container.addView(view, FrameLayout.LayoutParams(-1, -1))

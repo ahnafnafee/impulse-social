@@ -25,7 +25,7 @@ function readCards(site, host, path, links, {hidden=false,blocked=false,chat=fal
             /title|headline|desc|message|span|h1|h2/.test(q) ? [text] : [],
     }));
     const document = {querySelectorAll:q=>q.includes("password")?(dialog?[visible]:[]):
-        q.startsWith("video[") || q.includes("shreddit-comment") ? [] : nodes};
+        q.includes("data-impulse-reader-video") || q.includes("shreddit-comment") ? [] : nodes};
     const run = runInNewContext("("+reader+")",{window, document, location:new URL("https://"+host+path),
         URL, getComputedStyle:()=>({visibility:"visible"})});
     return run(site,false,hideHome,hideShorts,options);
@@ -136,6 +136,37 @@ require("./chromium.cjs").browserTest("Reader extracts visible media and selecte
     const sensitive = scan('Reddit','https://www.reddit.com/',
         '<shreddit-post nsfw permalink="/comments/a/"><h2>Post</h2><img src="https://i.redd.it/a.jpg" width="300" height="200"></shreddit-post>');
     check(!sensitive.items[0].images.length,'Sensitive image');
+    const direct = 'https://m.reddit.com/user/reader-name/comments/abc/video/';
+    const gif = 'https://i.redd.it/motion.gif';
+    const still = 'https://preview.redd.it/motion.gif?format=png8';
+    const gifCard = '<shreddit-post post-type="gif" content-href="'+gif+'" permalink="/comments/abc/">' +
+        '<h1 slot="title">Motion</h1><div slot="post-media-container"><shreddit-player gif post-type="gif" ' +
+        'src="https://preview.redd.it/motion.gif?format=mp4" poster="'+still+'" style="display:block;width:240px;height:120px">' +
+        '<img slot="poster" hidden src="'+still+'"></shreddit-player></div></shreddit-post>';
+    const feedGif = scan('Reddit','https://m.reddit.com/r/gifs/',gifCard,{hideShorts:true}).items[0];
+    check(feedGif.gif && !feedGif.video && feedGif.images[0] === gif && feedGif.poster === still,'Video-backed GIF preview');
+    document.querySelector('shreddit-player').attachShadow({mode:'open'}).append(document.createElement('video'));
+    check(scan('Reddit',direct,null,{detail:true,hideShorts:true}).player,'Direct user link GIF');
+    const asImage = scan('Reddit',direct,null,{detail:true,hideVideo:true});
+    check(!asImage.player && asImage.items[0].images[0] === gif && asImage.items[0].gif,'Animated GIF with video off');
+    const noGif = scan('Reddit',direct,null,{detail:true,hideImages:true});
+    check(!noGif.player && !noGif.items[0].images.length,'GIF hidden with images');
+    const blockedVideo = scan('Reddit',direct,'<shreddit-post style="display:none" post-type="video">' +
+        '<h1 slot="title">Private title</h1></shreddit-post>',{detail:true,hideShorts:true});
+    check(blockedVideo.blockedVideo && !blockedVideo.items.length,'Filtered video hint');
+    const nested = scan('Reddit',direct,'<shreddit-post post-type="video" gif="false" permalink="/comments/abc/">' +
+        '<h1 slot="title">Ordinary video</h1><shreddit-player gif="false"></shreddit-player>' +
+        '<shreddit-comment><shreddit-player gif></shreddit-player></shreddit-comment></shreddit-post>',
+        {detail:true,hideShorts:true});
+    check(nested.blockedVideo && !nested.items.length,'Comment GIF must not unhide video');
+    const selected = scan('Reddit',direct,'<shreddit-post post-type="video"></shreddit-post>' +
+        '<shreddit-post permalink="/comments/abc/"><h1 slot="title">A post</h1></shreddit-post>',
+        {detail:true,hideShorts:true});
+    check(!selected.blockedVideo && selected.items.length === 1,'Unrelated video hid post');
+    const plainGif = scan('Reddit',direct,
+        '<article data-post-lite><h1 slot="title">An image</h1><a href="https://media3.giphy.com/media/id/giphy.gif">' +
+        '<img width="300" height="220" src="https://preview.redd.it/poster.jpg"></a></article>',{detail:true,hideShorts:true});
+    check(plainGif.items[0].gif && plainGif.items[0].images[0].endsWith('/giphy.gif') && !plainGif.player,'Animated original');
 
     const shorts = '<ytm-shorts-lockup-view-model-v2><a href="/shorts/123">' +
         '<span class="shortsLockupViewModelHostOutsideMetadataTitle">A Short</span>' +

@@ -10,11 +10,17 @@ Impulse Social is an open-source Android app with a Windows companion. Tap a net
 
 ## Reader on Android
 
-Open a site's sliders on Home and choose **Feed layout → Reader**. The default is **Website**. Inside a site, **⋯ → Use Reader for feeds** switches layouts without reloading. Tap **Website** above the list to switch back. Impulse remembers your choice for that site across profiles.
+Open a site's sliders on Home and choose **Feed layout → Reader**. The default is **Website**. While browsing, tap **⋯ → Reader · Off** to turn Reader on. Tap **Website** above the list to switch back. Impulse remembers your choice for that site across profiles.
 
 Reader is experimental. It builds a native feed from posts it recognizes on the current page using the selected profile's sign-in. Cards can show a thumbnail, author, preview and video duration. **Load more** asks the site to reveal more posts, up to 300 per list.
 
-Tap a card to load the original post. When Reader recognizes the page, the **Post** view shows the available text, photos and visible replies. Tap **Check for comments** or **Load more comments** to look for more. If comments are hidden, the button reads **Refresh post**. The site handles video playback and interactions. Switch to **Website** to like, reply or sign in. Use Back to return to the feed.
+Tap a card to open the original post. The **Post** view shows the available text, media and visible replies. Tap **Check for comments** or **Load more comments** to look for more. If comments are hidden, the button reads **Refresh post**. Use Back to return to the feed.
+
+**Videos.** Tap a **Watch** card to open the post and use the player controls. Reader uses the video on the original page. If it cannot show the player alongside the post, it opens the website instead. You can also tap **Website** to use the full player, like a post, reply or sign in.
+
+**GIFs.** On Android 9 and later, tap an animated GIF or WebP image in a post to pause or resume it. **Stop autoplay** is off by default. Turn it on in the site's settings to keep previews still until you tap the image in the post. Android 8 can show a still preview when available.
+
+**Reddit.** With Reader on, you can open a Reddit post link directly in **Post** view. **Hide video posts** is on by default and applies to both listings and direct links. Recognized GIFs still appear. To include videos, tap **⋯ → Show video posts** in Reddit. The page reloads and Impulse remembers the change. You can also turn off **Hide video posts** in Reddit's settings on Home. Other sites have their own filters. For example, YouTube's **Block Shorts** leaves regular videos available.
 
 Try a Reddit listing, YouTube search results or your YouTube subscriptions. Reader also looks for posts on Instagram, Facebook, Pinterest, Threads, TikTok and Tumblr. It can miss cards without recognizable links or content the site has yet to load. Sign-in pages, conversations, unsupported layouts and empty results stay on the website. Messenger always uses **Website**.
 

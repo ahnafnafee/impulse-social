@@ -4,6 +4,58 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FeedReaderTest {
+    @Test fun recognizeDirectRedditPermalinksWithoutAFeedOrSavedCard() {
+        val reddit = sites.single { it.name == "Reddit" }
+        for (url in listOf(
+            "https://www.reddit.com/comments/123/?sort=top",
+            "https://old.reddit.com/r/books/comments/abc/title/def/",
+            "https://www.reddit.com/user/first-last/comments/abc/title/",
+            "https://reddit.com/u/first-last/comments/abc/title/#comment"
+        )) assertTrue(url, reddit.readerDetailPage(url))
+        for (url in listOf(
+            "https://accounts.reddit.com/comments/abc/",
+            "https://chat.reddit.com/comments/abc/",
+            "https://www.reddit.com/user/test/comments/",
+            "https://www.reddit.com/comments/abc/../login",
+            "https://www.reddit.com.evil.example/comments/abc/"
+        )) assertFalse(url, reddit.readerDetailPage(url))
+    }
+
+    @Test fun waitForThePlayerBeforeCoveringAnOpenedVideo() {
+        for (attempt in 0..2) {
+            // Either the original card or a later detail scan can identify the video.
+            assertEquals(ReaderPlayback.WAIT, readerPlayback(true, false, false, false, false, attempt))
+            assertEquals(ReaderPlayback.WAIT, readerPlayback(false, true, false, false, false, attempt))
+        }
+        assertEquals(ReaderPlayback.WEBSITE, readerPlayback(true, false, false, false, false, 3))
+        assertEquals(ReaderPlayback.PLAYER, readerPlayback(true, true, false, true, false, 3))
+        assertEquals(ReaderPlayback.TEXT, readerPlayback(true, true, false, true, true, 0))
+        assertEquals(ReaderPlayback.TEXT, readerPlayback(false, false, false, false, false, 0))
+    }
+
+    @Test fun treatGifImagesSeparatelyFromVideoBackedAnimations() {
+        assertEquals(ReaderPlayback.TEXT, readerPlayback(true, false, true, false, false, 0))
+        assertEquals(ReaderPlayback.WAIT, readerPlayback(false, true, true, false, false, 0))
+        assertEquals(ReaderPlayback.PLAYER, readerPlayback(false, true, true, true, false, 1))
+    }
+
+    @Test fun applyVideoPostFiltersOnlyToTheIntendedRoutes() {
+        val reddit = sites.single { it.name == "Reddit" }
+        assertFalse(reddit.readerShortRoute("/r/video/comments/123/shorts/"))
+        assertEquals("Video posts hidden", reddit.readerVideoNotice(true, false))
+        assertEquals("", reddit.readerVideoNotice(false, false))
+        val youtube = sites.single { it.name == "YouTube" }
+        assertTrue(youtube.readerShortRoute("/shorts/abc"))
+        assertFalse(youtube.readerShortRoute("/watch"))
+        assertEquals("", youtube.readerVideoNotice(true, false))
+        assertEquals("Videos hidden", youtube.readerVideoNotice(false, true))
+        assertTrue(sites.single { it.name == "Instagram" }.readerShortRoute("/creator/reel/abc"))
+        assertTrue(sites.single { it.name == "Facebook" }.readerShortRoute("/reels/123"))
+        val tiktok = sites.single { it.name == "TikTok" }
+        assertFalse(tiktok.readerShortRoute("/@creator/photo/123"))
+        assertTrue(tiktok.readerShortRoute("/@creator/video/123"))
+    }
+
     @Test fun acceptMobileAndDesktopFacebookPermalinksWithoutTrackingParameters() {
         val site = sites.single { it.name == "Facebook" }
         for (origin in listOf("https://m.facebook.com", "https://www.facebook.com")) {

@@ -114,6 +114,30 @@ const lite = page("Reddit", {short:true,comments:true,muted:"mute this"},
     '<article id="normal" data-post-lite><details><div id="reply" data-lite-comment-body>Mute this</div></details></article>');
 lite.hide("video reply");
 lite.show("normal");
+const redditMedia =
+    '<article><img id="photo" alt="Still image"></article>' +
+    '<shreddit-post id="gif" post-type="gif" content-href="https://i.redd.it/sample.gif">' +
+    '<div slot="post-media-container"><shreddit-player id="animation" gif post-type="gif" src="https://preview.redd.it/sample.gif?width=640&amp;format=mp4"></shreddit-player></div></shreddit-post>' +
+    '<shreddit-post id="untyped"><shreddit-player id="player" gif></shreddit-player></shreddit-post>' +
+    '<article id="litegif" data-post-lite data-post-type="gif"><video id="animated"></video></article>' +
+    '<shreddit-post id="encoded"><shreddit-player id="encodedPlayer" src="https://preview.redd.it/other.gif?format=mp4"></shreddit-player></shreddit-post>' +
+    '<shreddit-post id="film" post-type="video"><shreddit-player id="videoPlayer" is-gif="false"></shreddit-player></shreddit-post>' +
+    '<article id="loop" data-post-lite><video id="loopPlayer" muted loop></video></article>';
+const animations = "animation player animated encodedPlayer";
+const posts = page("Reddit",{short:true},redditMedia);
+posts.show("gif untyped litegif encoded " + animations);
+posts.hide("film loop");
+posts.byId("player").removeAttribute("gif");
+posts.hide("untyped");
+posts.byId("player").setAttribute("gif", "");
+posts.show("untyped");
+const imagesOff = page("Reddit",{advanced:["hide_images"]},redditMedia);
+imagesOff.hide("photo " + animations);
+imagesOff.show("film loop videoPlayer loopPlayer");
+const videosOff = page("Reddit",{advanced:["hide_video"]},redditMedia);
+videosOff.hide("videoPlayer loopPlayer");
+videosOff.show("photo " + animations);
+page("Reddit",{short:false},redditMedia).show("gif untyped litegif encoded film loop videoPlayer loopPlayer " + animations);
 const youtube =
     '<ytm-pivot-bar-item-renderer id="pivot" tab-identifier="FEshorts"></ytm-pivot-bar-item-renderer>' +
     '<div id="channel" role="tab">Shorts</div><ytm-reel-shelf-renderer id="shelf"></ytm-reel-shelf-renderer>' +

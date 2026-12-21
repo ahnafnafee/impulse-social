@@ -24,6 +24,7 @@ struct BrowserResult {
     elapsed: u64,
     ads: Option<bool>,
     reader: Option<bool>,
+    short: Option<bool>,
 }
 
 // Keep muted phrases and custom rules out of process listings. Closing stdin
@@ -472,6 +473,13 @@ impl State {
         if let Some(enabled) = result.reader {
             self.filters[self.selected].reader = enabled;
         }
+        // Only Reddit's video-post shortcut currently returns this setting.
+        // Other spaces use the same field for Shorts, Reels or clips.
+        if SITES[self.selected] == "Reddit"
+            && let Some(hidden) = result.short
+        {
+            self.filters[self.selected].short = hidden;
+        }
         result.elapsed
     }
     fn stop(&mut self) {
@@ -604,6 +612,30 @@ mod tests {
         assert!(state.filters[2].reader);
         assert!(!state.filters[1].reader);
         assert!(state.filters[2].ads);
+    }
+
+    #[test]
+    fn reddit_video_shortcut_persists_both_choices_only_for_reddit() {
+        let mut state = State::default();
+        state.selected = 2;
+        state.filters[2].reader = true;
+        state.filters[2].advanced.insert("reddit_polls".into());
+        let mut expected = state.filters.clone();
+        for hidden in [false, true] {
+            let result = serde_json::json!({"elapsed": 12, "short": hidden});
+            assert_eq!(
+                state.apply_browser_result(serde_json::from_value(result).unwrap()),
+                12
+            );
+            state.apply_browser_result(serde_json::from_str(r#"{"elapsed":0}"#).unwrap());
+            expected[2].short = hidden;
+            state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+            assert_eq!(state.filters, expected);
+            state.selected = 2;
+        }
+        state.selected = 1;
+        state.apply_browser_result(serde_json::from_str(r#"{"elapsed":1,"short":false}"#).unwrap());
+        assert_eq!(state.filters, expected);
     }
 
     #[test]

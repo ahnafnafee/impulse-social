@@ -26,6 +26,15 @@ function installFocus(options) {
     const shortsLinks = 'a:is([href="/shorts"],[href^="/shorts/"],[href^="/shorts?"],[href*="youtube.com/shorts/"],[href$="/shorts"],[href$="/shorts/"])';
     const youtubeVideo = 'ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer,ytd-compact-video-renderer,' +
         'ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-video-renderer,yt-lockup-view-model';
+    // Reddit renders animated images through the same player as video posts.
+    // Use explicit post/player metadata, since real videos may also loop muted.
+    const redditCard = ':is(shreddit-post,[data-post-lite],.thing.link,.thing.video)';
+    const redditPlayer = ':is(shreddit-player,shreddit-video,video)';
+    const redditGif = ':is([post-type="gif" i],[post-type="gifvideo" i],[data-post-type="gif" i],[data-post-type="gifvideo" i],' +
+        '[gif]:not([gif="false"]),[is-gif]:not([is-gif="false"]),[data-is-gif="true"],[content-href$=".gif" i],' +
+        '[content-href$=".gifv" i],[content-href*=".gif?" i],[src$=".gif" i],[src*=".gif?" i],[src$=".gifv" i])';
+    const gifCard = redditCard + ':is(' + redditGif + ',:has(' + redditPlayer + redditGif + '))';
+    const gifMedia = ':is(' + gifCard + ' ' + redditPlayer + ',' + redditPlayer + redditGif + ')';
     const selectors = {
         Instagram: {
             destinations: ["messages", "activity", "search"],
@@ -64,7 +73,9 @@ function installFocus(options) {
         Reddit: {
             destinations: ["messages", "saved posts", "chat"],
             suggestions: 'shreddit-recommended-communities, related-communities, shreddit-post[recommendation-source]',
-            clips: ':is(shreddit-post,[data-post-lite]):is([post-type="video"],[data-post-type="video"],:has(shreddit-player,shreddit-video,video)), .thing.video, a[href^="/shorts/"]',
+            clips: redditCard + ':is([post-type="video"],[data-post-type="video"],.thing.video,:has(' + redditPlayer + ')):not(' + gifCard + '),a[href^="/shorts/"]',
+            images: ':is(article,[role="article"],' + redditCard + ') img,' + gifMedia,
+            videos: redditPlayer + ':not(' + gifMedia + ')',
             ads: 'shreddit-ad-post, shreddit-dynamic-ad-link, .promotedlink, [data-testid="ad-post"],[data-post-lite][data-promoted="true"]',
             comments: 'shreddit-comment-tree, shreddit-comments-page-ad, .commentarea, [data-testid="comments-page-comment-root"], [data-lite-comment-body]',
             counts: ':is(shreddit-post,shreddit-comment,[data-post-lite],[data-lite-comment-body]) :is([slot="score"],[data-score],faceplate-number), .midcol .score, [data-testid="post-score"]',
@@ -163,7 +174,7 @@ function installFocus(options) {
         live: 'a[href="/live"],a[href^="/live/"],a[href$="/live"],[data-e2e="live-container"],[aria-label="Live videos" i],:is(' + post + '):has([overlay-style="LIVE"],[aria-label="Live now" i],[data-e2e="live-tag"])',
         shopping: 'a[href^="/shop/"],a[href="/shop"],[data-e2e="shop-tab"],[aria-label="Shop now" i],ytd-merch-shelf-renderer,ytm-product-shelf-renderer,[data-test-id="product-pin"],[data-pagelet*="Shopping"]',
         hide_images: selectors.images || ':is(' + post + ') img, ytd-thumbnail img, ytm-thumbnail-cover img, yt-thumbnail-view-model img',
-        hide_video: 'video, ytd-player, [data-e2e="video-player"]',
+        hide_video: selectors.videos || 'video, ytd-player, [data-e2e="video-player"]',
     };
     const fbActions = ':is(' + fbPost + ') ';
     const facebook = {
@@ -499,7 +510,8 @@ function installFocus(options) {
                 media.playbackRate = speed;
             }
         }
-        if (enabled.has("hide_video") && media.tagName === "VIDEO" && !media.paused) media.pause();
+        if (enabled.has("hide_video") && media.tagName === "VIDEO" && !media.paused &&
+            (site !== "Reddit" || !media.matches?.(gifMedia))) media.pause();
     }
     if (autoplay || videoRules) {
         // A tap on Android's remote controls produces no document gesture.

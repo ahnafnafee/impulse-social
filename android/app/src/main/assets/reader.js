@@ -36,7 +36,7 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
     };
     if (hideHome && (path === "/" || blocked[site]?.test(path))) return null;
     const privateArea = '[role="log"],[aria-label="Messages" i],[aria-label="Chat" i],[data-e2e="chat-list"],[contenteditable="true"],[role="dialog"],form';
-    const hidden = '[hidden],[inert],[data-impulse-muted],[data-impulse-hidden]';
+    const hidden = '[hidden],[inert],[data-impulse-muted],[data-impulse-hidden],[data-impulse-ad]';
     const visible = node => {
         if (!node || node.closest(hidden) || node.closest(privateArea)) return false;
         if (node.checkVisibility && !node.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return false;
@@ -49,7 +49,7 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
     const adapters = {
         Reddit: {
             cards:'shreddit-post,.thing.link,article[data-post-lite]',
-            route:/^\/(?:r\/[\w+]+\/)?comments\/\w+(?:\/.*)?$/,
+            route:/^\/(?:(?:r\/[\w+]+|(?:u|user)\/[\w-]+)\/)?comments\/\w+(?:\/.*)?$/,
             title:'[slot="title"],a.title,h2',
             author:'[slot="credit-bar"] a[href*="/r/"],a.subreddit,[data-nameplate-type]',
             body:'[slot="text-body"],.expando .usertext-body',
@@ -140,6 +140,12 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             if (url.protocol === "https:" && !url.port && !url.username && !url.password) return url;
         } catch {}
     }
+    function shortPath(target) {
+        if (site === "TikTok") return /^\/@[\w.]+\/video\//.test(target);
+        if (site === "Instagram") return /^\/(?:[\w.]+\/)?reels?\//.test(target);
+        if (site === "Facebook") return /^\/reels?\//.test(target);
+        return site === "YouTube" && target.startsWith("/shorts/");
+    }
     function link(raw) {
         const u = parse(raw);
         if (!u || !siteHost(u.hostname)) return;
@@ -154,7 +160,7 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             } else if (/^\/photo(?:\.php|\/?)$/.test(target)) target += "?fbid=" + param("fbid");
             else if (/^\/(?:watch\/?|video\.php)$/.test(target)) target += "?v=" + param("v");
         }
-        if (hideShorts && /\/(?:reels?|shorts|video)\//.test(target)) return;
+        if (hideShorts && shortPath(target)) return;
         if (target.length <= 512 && adapter.route.test(target)) return origin + target;
     }
     // Redirects can change a slug or switch between the mobile and desktop
@@ -225,13 +231,43 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
     }
     // A blurred thumbnail can still point to the full, unblurred asset.
     const sensitive = '[nsfw]:not([nsfw="false"]),[spoiler]:not([spoiler="false"]),[over18="true"],[data-nsfw="true"],[data-blurred="true"],[aria-label*="sensitive" i],[class*="blur" i],[class*="spoiler" i],.over18';
+    const mediaExcluded = [excluded, sensitive, hidden, privateArea,
+        'header,[role="banner"],[aria-label*="avatar" i],[alt*="profile picture" i],[alt*="avatar" i],.ad-showing,.ad-interrupting,shreddit-ad-post,[data-promoted="true"]'].join(",");
     function safeMedia(node) {
-        if (!visible(node) || node.closest(excluded) || node.closest(sensitive) ||
-            node.closest('header,[role="banner"],[aria-label*="avatar" i],[alt*="profile picture" i],[alt*="avatar" i],.ad-showing,.ad-interrupting')) return false;
-        for (let parent = node; parent; parent = parent.parentElement) {
-            if (/blur\(/.test(getComputedStyle(parent).filter)) return false;
+        if (!visible(node)) return false;
+        // closest() stops at shadow boundaries. Also check the slot that
+        // displays a light-DOM poster and every enclosing player host.
+        for (let n = node; n; n = n.assignedSlot || n.parentElement || n.getRootNode().host) {
+            if (n.matches(mediaExcluded) || /blur\(/.test(getComputedStyle(n).filter)) return false;
         }
         return true;
+    }
+    const redditPlayers = "shreddit-player,shreddit-video,shreddit-player-2,shreddit-player-loader,reddit-video";
+    const redditGif = '[post-type="gif" i],[post-type="gifvideo" i],[data-post-type="gif" i],[data-post-type="gifvideo" i],' +
+        '[gif]:not([gif="false"]),[is-gif]:not([is-gif="false"]),[data-is-gif="true"],[content-href$=".gif" i],' +
+        '[content-href$=".gifv" i],[content-href*=".gif?" i],[src$=".gif" i],[src*=".gif?" i],[src$=".gifv" i]';
+    const ownPlayer = (card, node) => !node.closest(excluded) && node.closest(adapter.cards) === card;
+    function redditMedia(card) {
+        const players = Array.from(card.querySelectorAll("video," + redditPlayers)).filter(node => ownPlayer(card,node));
+        return {
+            gif:card.matches(redditGif) || players.some(node => node.matches(redditGif)),
+            video:card.matches('[post-type="video"],[data-post-type="video"],.thing.video') || players.length > 0,
+        };
+    }
+    function mediaScopes(card) {
+        const scopes = [card];
+        // Descend only through the current post's media. Do not walk the
+        // entire feed every time a web component hydrates.
+        if (site === "Reddit") {
+            if (card.shadowRoot) scopes.push(card.shadowRoot);
+            for (const scope of scopes) {
+                for (const host of scope.querySelectorAll(scope === card ? redditPlayers : "*")) {
+                    if (host.shadowRoot) scopes.push(host.shadowRoot);
+                    if (scopes.length >= 24) return scopes;
+                }
+            }
+        }
+        return scopes;
     }
     function thumbnail(node) {
         const background = node.style?.backgroundImage?.match(/^url\(["']?([^"')]+)["']?\)$/)?.[1];
@@ -245,7 +281,18 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         if (current && !current.startsWith("data:")) return parse(current);
         return parse(lazy);
     }
-    function media(card, url) {
+    function accepted(img) {
+        return img && img.href.length <= 8192 && !img.hash &&
+            (adapter.cdn.test(img.hostname) || site === "Reddit" &&
+                /^(?:media[0-4]?\.giphy\.com|media\.tenor\.com)$/.test(img.hostname) &&
+                /\.(?:gif|webp)$/i.test(img.pathname));
+    }
+    function animated(img) {
+        return accepted(img) && (!img.searchParams.has("format") || img.searchParams.get("format") === "gif") &&
+            (/\.gif$/i.test(img.pathname) || img.searchParams.get("format") === "gif" ||
+            /\.(?:giphy|tenor)\.com$/.test(img.hostname) && /\.webp$/i.test(img.pathname));
+    }
+    function media(card, url, flags) {
         const sensitivePost = card.closest(sensitive) || card.querySelector('[aria-label*="sensitive" i],shreddit-blurred-container,[data-testid="content-warning"]');
         const images = [];
         let player;
@@ -255,29 +302,71 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
             if (card.closest(restricted) || card.querySelector(restricted) ||
                 /\bage[- ]restricted\b|\bconfirm your age\b/i.test(card.innerText)) return {images, video:false};
         }
-        const clip = /\/(?:reels?|shorts|videos?)\//.test(new URL(url).pathname);
-        const video = site === "YouTube" || clip || card.matches('[post-type="video"]') ||
-            !!card.querySelector("video,shreddit-player");
-        if (video && hideVideo) return {images, video:false};
+        const pathname = new URL(url).pathname;
+        const clip = shortPath(pathname) || site === "Facebook" && /^\/(?:(?:[\w.-]+\/)?videos\/|video\.php|watch\/?$)/.test(pathname);
+        const scopes = mediaScopes(card);
+        const reddit = site === "Reddit";
+        const content = reddit && parse(card.getAttribute("content-href"));
+        let gif = !!flags?.gif;
+        if (gif && hideImages) return {images,video:false};
+        let video = site === "YouTube" || clip || flags?.video || content?.hostname === "v.redd.it" ||
+            scopes.some(scope => (!reddit || scope !== card) && scope.querySelector("video," + redditPlayers));
+        if (video && hideVideo && !gif) return {images,video:false};
+        if (gif && hideVideo) video = false;
         if (detail && video) {
             // YouTube on mobile mounts the sticky player outside the metadata.
             const players = site === "YouTube" && path === "/watch"
                 ? document.querySelectorAll('#player video,#movie_player video,ytm-watch video,ytd-watch-flexy video')
-                : card.querySelectorAll("video");
+                : scopes.flatMap(scope => Array.from(scope.querySelectorAll("video")));
             for (const candidate of players) {
                 if (candidate.error || !safeMedia(candidate) || candidate.closest('[data-e2e="recommend-list"]')) continue;
                 player = candidate;
                 if (!candidate.paused) break;
             }
+            // A custom player can expose its own play button before creating
+            // the video, or keep playback inside a closed shadow tree.
+            if (reddit && !player && !players.length) {
+                for (const host of card.querySelectorAll(redditPlayers)) {
+                    const play = (host.shadowRoot || host).querySelector('button[aria-label^="Play" i],[role="button"][aria-label^="Play" i]');
+                    if (play && safeMedia(play) && safeMedia(host)) {
+                        player = host;
+                        break;
+                    }
+                }
+            }
         }
-        if (!hideImages) for (const node of card.querySelectorAll('img,video[poster],image[href],[style*="background-image"]')) {
-            if ((node.width && node.width < 64) || (node.height && node.height < 40) || !safeMedia(node)) continue;
-            const img = thumbnail(node);
-            if (!img || img.href.length > 4096 || !adapter.cdn.test(img.hostname) || images.includes(img.href)) continue;
-            images.push(img.href);
-            if (images.length >= (detail ? 8 : compact ? 1 : 3)) break;
+        // Reddit's GIF card contains a hidden PNG poster and a video-backed
+        // player. Prefer the post's actual animated asset for the native row.
+        const host = reddit && Array.from(card.querySelectorAll(redditPlayers)).find(safeMedia);
+        const still = host && parse(host.getAttribute("poster"));
+        const poster = accepted(still) && !animated(still) ? still.href : undefined;
+        if (gif && animated(content) && (host || scopes.some(scope =>
+            Array.from(scope.querySelectorAll('video,img')).some(safeMedia)))) {
+            images.push(content.href);
+            if (!player) video = false;
+            return {images,video,gif,player,poster};
         }
-        return {images,video,player};
+        if (!hideImages) outer: for (const scope of scopes) {
+            for (const node of scope.querySelectorAll('img,video[poster],image[href],[style*="background-image"]')) {
+                if ((node.width && node.width < 64) || (node.height && node.height < 40) || !safeMedia(node)) continue;
+                // A visible Reddit preview may be a still of the original
+                // GIF. Use only explicit, allowlisted URLs tied to that media.
+                let img = thumbnail(node);
+                if (reddit && node.tagName === "IMG") {
+                    const alternatives = [parse(node.closest("a[href]")?.getAttribute("href")),
+                        parse(node.getAttribute("data-src")),parse(node.getAttribute("src")),content];
+                    img = alternatives.find(animated) || img;
+                }
+                if (!accepted(img) || images.includes(img.href)) continue;
+                if (animated(img)) {
+                    gif = true;
+                    images.unshift(img.href);
+                } else images.push(img.href);
+                if (images.length >= (detail ? 8 : compact ? 1 : 3)) break outer;
+            }
+        }
+        if (!hideImages && !images.length && poster) images.push(poster);
+        return {images,video,gif,player};
     }
     function commentsFor(post) {
         if (hideComments) return [];
@@ -302,11 +391,21 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         return comments;
     }
     const seen = new Set(), items = [];
-    let last, player;
+    let last, player, blockedVideo = false;
     const selector = detail && adapter.post || adapter.cards;
     const candidates = Array.from(document.querySelectorAll(selector));
     if (detail && !candidates.length && adapter.post) candidates.push(...document.querySelectorAll(adapter.cards));
     for (const card of detail ? candidates.slice(0,100) : candidates.slice(-100)) {
+        // The site filter may already have hidden the entire detail card.
+        // Tell the UI why without exposing any text or media from the post.
+        const flags = site === "Reddit" ? redditMedia(card) : null;
+        if (hideShorts && flags?.video && !flags.gif) {
+            if (detail && !card.closest(privateArea) && !card.closest(hidden) && !card.closest(excluded)) {
+                const ownLink = permalink(card);
+                if (ownLink ? postId(ownLink) === postId(pageLink) : candidates.length === 1) blockedVideo = true;
+            }
+            continue;
+        }
         if (!visible(card) || card.closest(excluded) || card.querySelector(chat) ||
             card.matches('[promoted],[is-promoted="true"],.promotedlink') || card.querySelector(sponsored)) continue;
         if (site === "Facebook" && texts(card,'[data-mcomponent="MText"],[data-sigil~="m-feed-voice-subtitle"]').some(t => /^Sponsored$/i.test(t))) continue;
@@ -316,8 +415,7 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         const post = detail && adapter.post && card.matches(adapter.post);
         const url = post ? pageLink : permalink(card) || (detail && pageLink);
         if (!url || seen.has(url) || (detail && postId(url) !== postId(pageLink))) continue;
-        if (hideShorts && ["Pinterest","Threads","Reddit","Tumblr"].includes(site) &&
-            (card.matches('[post-type="video"]') || card.querySelector("video,shreddit-player"))) continue;
+        if (hideShorts && ["Pinterest","Threads","Tumblr"].includes(site) && card.querySelector("video")) continue;
         let author = texts(card, adapter.author)[0];
         if (site === "Reddit" && (!author || /^Go to /i.test(author))) {
             author = card.getAttribute("subreddit-prefixed-name") ||
@@ -332,7 +430,7 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         if (!titles.length && adapter.fallback) titles.push(...texts(card,adapter.fallback).filter(t => t !== author));
         if (["Threads","Facebook","Instagram"].includes(site)) titles.sort((a,b) => b.length-a.length);
         let title = titles[0];
-        const mediaInfo = media(card,url);
+        const mediaInfo = media(card,url,flags);
         if (!title && mediaInfo.images.length) {
             const image = card.querySelector("img[alt]");
             if (image && safeMedia(image) && mediaInfo.images.includes(image.currentSrc || image.src)) title = clean(image.alt);
@@ -348,7 +446,8 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         const split = detail && title.length > 320 ? Math.max(0,title.lastIndexOf(" ",240)) : 0;
         items.push({url, title:title.slice(0,split || 320), author:(author || site).slice(0,70),
             summary:(detail && title.length > 320 ? title.slice(split || 320) + "\n\n" + body : body).trim().slice(0,detail ? 24000 : 280),
-            duration:(duration || "").slice(0,12), meta:metadata(card), images:mediaInfo.images, video:mediaInfo.video});
+            duration:(duration || "").slice(0,12), meta:metadata(card), images:mediaInfo.images,
+            video:mediaInfo.video,gif:!!mediaInfo.gif,poster:mediaInfo.poster});
         last = card;
         if (detail) {
             player = mediaInfo.player;
@@ -356,14 +455,24 @@ function readFeed(site, more, hideHome, hideShorts, options = {}) {
         }
     }
     if (detail) {
-        for (const previous of document.querySelectorAll("video[data-impulse-reader-video]"))
-            if (previous !== player) previous.removeAttribute("data-impulse-reader-video");
-        player?.setAttribute("data-impulse-reader-video","");
+        // Keep a path through open roots so the pin script can find this
+        // exact player without guessing which video belongs to the post.
+        const marker = "data-impulse-reader-video";
+        function clear(scope) {
+            for (const previous of scope.querySelectorAll("[" + marker + "]")) {
+                if (previous.getAttribute(marker) === "host" && previous.shadowRoot) clear(previous.shadowRoot);
+                previous.removeAttribute(marker);
+            }
+        }
+        clear(document);
+        for (let n = player; n; n = n.getRootNode().host)
+            n.setAttribute(marker,n === player ? "" : "host");
     }
     const comments = detail && last ? commentsFor(last) : [];
     if (more && last) {
         const end = detail && !hideComments ? Array.from(document.querySelectorAll(adapter.comments)).filter(visible).pop() : null;
         (end || last).scrollIntoView({block:"start",behavior:"instant"});
     }
-    return {page:location.href,items:items.slice(-60),detail,comments,player:!!player};
+    return {page:location.href,items:items.slice(-60),detail,comments,player:!!player,
+        blockedVideo:blockedVideo && !items.length};
 }

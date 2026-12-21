@@ -148,6 +148,7 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
         fun hide(key: String) = enabled && advanced != null &&
             (0 until advanced.length()).any { advanced.optString(it) == key }
         return JSONObject()
+            .put("allowAnimation", !requireGesture)
             .put("hideImages", hide("hide_images"))
             .put("hideVideo", hide("hide_video"))
             .put("hideComments", enabled && options.optBoolean("comments"))
@@ -167,6 +168,7 @@ class BrowserActivity : Activity() {
     private var readerOverride: Boolean? = null
     private var hideHome = false
     private var hideShorts = false
+    private var shortOverride: Boolean? = null
     private var pip: YouTubePip? = null
     private var stopped = false
     private var returningFromPip = false
@@ -235,6 +237,10 @@ class BrowserActivity : Activity() {
         if (state?.containsKey("reader") == true) readerOverride = state.getBoolean("reader")
         readerEnabled = site.supportsReader && (readerOverride ?: options.optBoolean("reader"))
         hideHome = !paused && options.optBoolean("feed")
+        if (site.name == "Reddit" && state?.containsKey("short") == true) {
+            shortOverride = state.getBoolean("short")
+            options.put("short", shortOverride)
+        }
         hideShorts = !paused && options.optBoolean("short")
         if (state?.containsKey("ads") == true) {
             adblockOverride = state.getBoolean("ads")
@@ -643,6 +649,13 @@ class BrowserActivity : Activity() {
         action("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() }
         if (site.supportsReader) action(if (readerEnabled) "Reader · On" else "Reader · Off",
             R.drawable.lucide_book_open) { setReader(!readerEnabled) }
+        if (site.name == "Reddit" && !paused) {
+            action(if (hideShorts) "Show video posts" else "Hide video posts", R.drawable.lucide_play) {
+                // Reinstall the document-start filter and Reader with the same value.
+                shortOverride = !hideShorts
+                recreate()
+            }
+        }
         action("Profiles · " + profiles.name(profile), R.drawable.lucide_user) { chooseProfile() }
         if (!paused) action(if (filtering) "Adblock · On" else "Adblock · Off",
             if (filtering) R.drawable.lucide_shield_check else R.drawable.lucide_shield_off) { filterStatus() }
@@ -926,6 +939,7 @@ class BrowserActivity : Activity() {
 
     override fun onSaveInstanceState(state: Bundle) {
         readerOverride?.let { state.putBoolean("reader", it) }
+        shortOverride?.let { state.putBoolean("short", it) }
         adblockOverride?.let { state.putBoolean("ads", it) }
         state.putLong("start", start)
         state.putInt("profile", profile)
@@ -1012,6 +1026,7 @@ class BrowserActivity : Activity() {
         if (start > 0) {
             val result = Intent().putExtra("elapsed", elapsed())
             readerOverride?.let { result.putExtra("reader", it) }
+            shortOverride?.let { result.putExtra("short", it) }
             adblockOverride?.let { result.putExtra("ads", it) }
             setResult(RESULT_OK, result)
         }

@@ -3,7 +3,8 @@
 (() => {
     const mark = "data-impulse-reader-pin";
     const path = [];
-    let video, style, addedControls;
+    const styles = [], scopes = [];
+    let video, addedControls;
     const css = `
         html, body { overflow:hidden!important; background:black!important; }
         [data-impulse-reader-pin="path"] {
@@ -19,6 +20,7 @@
             position:fixed!important; inset:0!important; z-index:2147483647!important;
             width:100vw!important; height:100vh!important; background:black!important;
             margin:0!important; padding:0!important; transform:none!important;
+            pointer-events:auto!important; object-fit:contain!important;
             max-height:none!important; max-width:none!important;
         }
         [data-impulse-reader-pin="player"] :is(.html5-video-player, .html5-video-container),
@@ -27,15 +29,49 @@
             inset:0!important; max-width:none!important; max-height:none!important;
         }`;
 
+    const parent = n => n.assignedSlot || n.parentElement || n.getRootNode().host;
     function pauseHidden(media) {
-        if (media !== video && media.paused === false) media.pause();
+        if (media.paused !== false) return;
+        for (let n = media; n; n = parent(n)) if (n === video) return;
+        media.pause();
     }
     const onPlay = event => pauseHidden(event.target);
+    function selected(scope = document) {
+        const node = scope.querySelector("[data-impulse-reader-video]");
+        if (node?.getAttribute("data-impulse-reader-video") === "host")
+            return node.shadowRoot && selected(node.shadowRoot);
+        return node;
+    }
+    function eligible(node) {
+        if (!node?.matches("video,shreddit-player,shreddit-video,shreddit-player-2,shreddit-player-loader,reddit-video") ||
+            !node.getClientRects().length || getComputedStyle(node).visibility !== "visible" ||
+            node.checkVisibility?.({checkOpacity:true, checkVisibilityCSS:true}) === false) return false;
+        for (let n = node; n; n = parent(n)) {
+            if (n.matches('[hidden],[inert],[data-impulse-hidden],[data-impulse-muted],[data-impulse-ad],.ad-showing,.ad-interrupting,[nsfw]:not([nsfw="false"]),[spoiler]:not([spoiler="false"]),[data-blurred="true"],[class*="blur" i]') ||
+                /blur\(/.test(getComputedStyle(n).filter)) return false;
+        }
+        return true;
+    }
+    function watch(scope) {
+        // Media play events do not bubble out of a shadow root. Only inspect
+        // known Reddit players and their children, not every feed element.
+        if (scopes.includes(scope)) return;
+        scopes.push(scope);
+        scope.addEventListener("play", onPlay, true);
+        scope.querySelectorAll("video,audio").forEach(pauseHidden);
+        const hosts = scope === document
+            ? "shreddit-player,shreddit-video,shreddit-player-2,shreddit-player-loader,reddit-video" : "*";
+        for (const host of scope.querySelectorAll(hosts)) {
+            if (scopes.length >= 120) break;
+            if (host.shadowRoot) watch(host.shadowRoot);
+        }
+    }
 
     window.__impulseReaderPlayer = mode => {
-        document.removeEventListener("play", onPlay, true);
-        style?.remove();
-        style = null;
+        for (const scope of scopes) scope.removeEventListener("play", onPlay, true);
+        scopes.length = 0;
+        for (const style of styles) style.remove();
+        styles.length = 0;
         for (const node of path) node.removeAttribute(mark);
         path.length = 0;
         if (addedControls) video.controls = false;
@@ -45,33 +81,35 @@
         if (mode === false) return true;
         if (mode === true) {
             // Only an eligible detail-page video selected by reader.js can be pinned.
-            const candidate = document.querySelector("video[data-impulse-reader-video]");
-            if (!candidate || !document.head || !candidate.getClientRects().length ||
-                getComputedStyle(candidate).visibility !== "visible" ||
-                candidate.closest("[hidden], [inert], [data-impulse-hidden], [data-impulse-muted], [data-impulse-ad], .ad-showing, .ad-interrupting")) {
-                return false;
-            }
+            const candidate = selected();
+            if (!document.head || !eligible(candidate)) return false;
             video = candidate;
+            // YouTube needs its own controls for PiP. For Reddit, pin the
+            // video itself so the custom poster cannot cover native controls.
             const player = video.closest("ytm-player, #player-container-id, ytd-player") ||
-                video.closest("#movie_player, .html5-video-player, shreddit-player") || video;
-            if (player === video && !video.controls) {
+                video.closest("#movie_player, .html5-video-player") || video;
+            if (player === video && video.tagName === "VIDEO" && !video.controls) {
                 video.controls = true;
                 addedControls = true;
             }
-            for (let node = player; node; node = node.parentElement) {
+            const roots = new Set([document]);
+            for (let node = player; node; node = parent(node)) {
                 node.setAttribute(mark, node === player ? "player" : "path");
                 path.push(node);
+                roots.add(node.getRootNode());
             }
-            style = document.createElement("style");
-            style.className = "darkreader";
-            style.textContent = css;
-            document.head.append(style);
+            for (const root of roots) {
+                const style = document.createElement("style");
+                style.className = "darkreader";
+                style.textContent = css;
+                (root === document ? document.head : root).append(style);
+                styles.push(style);
+            }
         } else if (mode !== "cover") return false;
 
         // A feed or text-only detail covers the page but still needs its DOM
         // intact for pagination. Stop offscreen previews, including later plays.
-        document.addEventListener("play", onPlay, true);
-        document.querySelectorAll("video,audio").forEach(pauseHidden);
+        watch(document);
         return true;
     };
 })();
