@@ -1,4 +1,4 @@
-use crate::{SITES, State};
+use crate::{HOME, SITES, State};
 use chrono::{Duration, Local};
 use rune::{
     Color, Cx, El, LineCap::Round, ScrollSpec, Shape, TextStyle, canvas, col, el, row, text,
@@ -204,6 +204,13 @@ fn group(i: usize, n: usize) -> El {
 fn title(t: &str) -> El {
     label(t, 23., 620., ink())
 }
+fn go_back(s: &mut State, tx: &mut rune::Tx) {
+    tx.blur();
+    if let Some(page) = s.back_target() {
+        s.page = page;
+    }
+}
+
 fn header(s: &State) -> El {
     let head = row().w_full().h(48.).gap(10.).center_y();
     if matches!(s.page, 3 | 5..=11) {
@@ -214,14 +221,7 @@ fn header(s: &State) -> El {
                     "back",
                     "Go back",
                 )
-                .on_press(|s: &mut State, tx: &mut rune::Tx| {
-                    tx.blur();
-                    s.page = match s.page {
-                        3 => 0,
-                        8 | 10 => 2,
-                        _ => s.previous_page,
-                    };
-                })
+                .on_press(go_back)
                 .child(line(ARROW_LEFT, ink())),
             )
             .child(if s.page == 8 {
@@ -566,6 +566,8 @@ fn destination(s: &State, i: usize) -> &str {
     }
     let d = DEST[i];
     match (i, s.filters[i].landing) {
+        (8, HOME) => "Chats",
+        (_, HOME) => "Home",
         (0, 0) => "Direct messages",
         (_, k) => d.get(k).copied().unwrap_or(d[0]),
     }
@@ -696,14 +698,22 @@ fn start_picker(s: &State) -> El {
 fn landing(s: &State) -> El {
     let i = s.selected;
     let choices = DEST[i];
+    let selected = if i == 8 && s.filters[i].landing == HOME {
+        0
+    } else {
+        s.filters[i].landing
+    };
     let button = |k: usize| {
         choice(
             format!("landing-{k}"),
-            choices[k],
-            s.filters[i].landing == k && s.filters[i].start_path.is_empty(),
+            if k == HOME { "Home" } else { choices[k] },
+            selected == k && s.filters[i].start_path.is_empty(),
         )
         .on_press(move |s: &mut State, tx: &mut rune::Tx| {
             s.filters[i].landing = k;
+            if k == HOME {
+                s.filters[i].feed = false;
+            }
             s.filters[i].start_path.clear();
             if s.page == 11 {
                 tx.blur();
@@ -712,27 +722,36 @@ fn landing(s: &State) -> El {
             s.save();
         })
     };
-    if choices.len() == 4 {
-        col()
-            .w_full()
-            .gap(5.)
-            .child(row().w_full().gap(5.).child(button(0)).child(button(1)))
-            .child(row().w_full().gap(5.).child(button(2)).child(button(3)))
-    } else {
+    if i == 8 {
         row()
             .w_full()
             .gap(5.)
             .children((0..choices.len()).map(button))
+    } else if choices.len() == 4 {
+        col()
+            .w_full()
+            .gap(5.)
+            .child(row().w_full().child(button(HOME)))
+            .child(row().w_full().gap(5.).child(button(0)).child(button(1)))
+            .child(row().w_full().gap(5.).child(button(2)).child(button(3)))
+    } else {
+        col()
+            .w_full()
+            .gap(5.)
+            .child(row().w_full().gap(5.).child(button(HOME)).child(button(0)))
+            .child(row().w_full().gap(5.).child(button(1)).child(button(2)))
     }
 }
 fn preset_options(f: &crate::Options, k: usize) -> crate::Options {
     let mut next = crate::Options::default();
     next.landing = f.landing;
+    next.background_play = f.background_play;
     next.start_path.clone_from(&f.start_path);
     next.website_colors = f.website_colors;
     next.muted = f.muted.clone();
     next.custom = f.custom.clone();
     if k == 0 {
+        next.feed = true;
         next.stories = true;
         next.counts = true;
         next.autoplay = true;
@@ -1122,6 +1141,17 @@ fn filters(s: &State) -> El {
                     .child(switch!(gray, "Grayscale", 2, 2, 3)),
             )
     };
+    let panel = if cfg!(target_os = "android") && site == 1 {
+        panel.child(heading("Playback")).child(switch!(
+            background_play,
+            "Play in background",
+            10,
+            0,
+            1
+        ))
+    } else {
+        panel
+    };
     let panel = if s.page == 3 {
         panel.child(timer(s))
     } else {
@@ -1207,7 +1237,7 @@ fn visibility(s: &State) -> El {
         .gap(12.)
         .child(
             label(
-                "Hiding a space keeps its sign-ins, filters and activity.",
+                "Hidden spaces disappear from Home and Activity. Their time still counts toward your goal.",
                 15.,
                 480.,
                 sub(),
@@ -1449,6 +1479,7 @@ fn session_button(s: &State, pad: f32) -> El {
     )
 }
 fn activity(s: &State) -> El {
+    let count = visible_spaces(s).count();
     let max = (*s.week.iter().max().unwrap()).max(1);
     let total = s.today.iter().sum::<u32>();
     let chart = col()
@@ -1504,20 +1535,35 @@ fn activity(s: &State) -> El {
             480.,
             sub(),
         ))
-        .child(col().w_full().gap(4.).children((0..SITES.len()).map(|i| {
-            let sec = s.today[i];
-            group(i, SITES.len())
-                .h(66.)
-                .child(logo(i))
-                .child(label(SITES[i], 17., 600., ink()))
-                .child(space())
-                .child(label(
-                    format!("{}m {}s", sec / 60, sec % 60),
-                    15.,
-                    500.,
-                    sub(),
-                ))
-        })))
+        .child(if count == 0 {
+            label(
+                "Choose Manage on Home to show spaces here.",
+                16.,
+                480.,
+                sub(),
+            )
+            .w_full()
+            .wrap()
+        } else {
+            col()
+                .w_full()
+                .gap(4.)
+                .children(visible_spaces(s).enumerate().map(|(position, i)| {
+                    let sec = s.today[i];
+                    group(position, count)
+                        .key(format!("activity-{i}"))
+                        .h(66.)
+                        .child(logo(i))
+                        .child(label(SITES[i], 17., 600., ink()))
+                        .child(space())
+                        .child(label(
+                            format!("{}m {}s", sec / 60, sec % 60),
+                            15.,
+                            500.,
+                            sub(),
+                        ))
+                }))
+        })
 }
 fn nav(s: &State) -> El {
     let icons = [HOUSE, ACTIVITY, SETTINGS_2];
@@ -1568,6 +1614,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pl(left)
         .pb(bottom.max(keyboard))
         .fill(bg());
+    // Only claim Android Back while there is a page to pop. The browser
+    // manages its own WebView history and Home keeps the system gesture.
+    let root = if s.back_target().is_none() {
+        root
+    } else {
+        root.key("navigation")
+            .on_back_gesture(|s: &mut State, event, tx: &mut rune::Tx| {
+                if matches!(event, rune::BackGestureEvent::Committed) {
+                    go_back(s, tx);
+                }
+                true
+            })
+    };
     let padding = ((width - 560.) / 2.).max(if width < 410. { 14. } else { 22. });
     if matches!(s.page, 5 | 6) {
         return root.child(custom(s, padding, keyboard > 0.));
@@ -1688,6 +1747,56 @@ mod tests {
         assert_eq!(preset_options(&s.filters[2], 0).start_path, "/r/Android/");
         let restored: State = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(destination(&restored, 2), "/r/Android/");
+    }
+
+    #[test]
+    fn system_back_unwinds_details_then_tabs_and_respects_cancel() {
+        use rune::BackGestureEvent::{Cancelled, Committed, Started};
+        let mut rt = mobile(2);
+        for key in ["select-1", "advanced"] {
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+        }
+        assert!(rt.back_gesture(Started {
+            touch_y: 180.,
+            edge: rune::BackSwipeEdge::Left
+        }));
+        assert!(rt.back_gesture(Cancelled));
+        assert_eq!(rt.state.page, 7);
+        for page in [8, 2, 0] {
+            assert!(rt.back_gesture(Committed));
+            rt.frame(1. / 60.);
+            assert_eq!(rt.state.page, page);
+        }
+        assert!(!rt.back_gesture(Committed));
+        for page in [1, 3, 5, 6, 9, 10, 11] {
+            let mut rt = mobile(page);
+            rt.state.previous_page = 3;
+            assert!(rt.back_gesture(Committed));
+            assert_eq!(
+                rt.state.page,
+                match page {
+                    1 | 3 => 0,
+                    10 => 2,
+                    _ => 3,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn activity_uses_home_visibility_without_erasing_usage() {
+        let mut state = State::default();
+        state.page = 1;
+        state.today[0] = 93;
+        state.hidden_spaces.insert(SITES[0].to_owned());
+        let mut rt = Runtime::new(state, view, (360., 760.), Env::new(false, 2.));
+        rt.frame(0.);
+        assert!(rt.find("activity-0").is_none());
+        assert!(rt.find("activity-1").is_some());
+        assert_eq!(rt.state.today[0], 93);
     }
 
     #[test]

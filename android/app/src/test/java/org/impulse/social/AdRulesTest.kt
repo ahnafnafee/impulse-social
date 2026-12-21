@@ -54,8 +54,8 @@ class AdRulesTest {
     }
     @Test fun messengerAcceptsWebChatsAndRejectsExternalIntents() {
         val messenger = sites[8]
-        assertEquals(listOf("https://www.messenger.com/", "https://www.messenger.com/requests/",
-            "https://www.messenger.com/archived/"), messenger.destinations)
+        assertEquals(listOf("https://www.facebook.com/messages/", "https://www.facebook.com/messages/requests/",
+            "https://www.facebook.com/messages/archived/"), messenger.destinations)
         assertTrue(messenger.accepts("https://www.messenger.com/t/12345"))
         assertTrue(messenger.accepts("https://m.facebook.com/login/?next=%2Fmessages%2F"))
         for (url in listOf("intent://chat", "javascript:void(0)",
@@ -63,6 +63,39 @@ class AdRulesTest {
             "https://www.messenger.com:8080/")) {
             assertFalse(messenger.accepts(url))
         }
+    }
+    @Test fun homeOpensSiteRootAndMessengerUsesTheChatInbox() {
+        for (site in sites.take(8)) {
+            assertEquals("https://www.${site.name.lowercase()}.com/", site.startUrl(4, ""))
+        }
+        assertEquals(INBOX, sites[8].landing(4))
+        assertEquals("https://www.reddit.com/r/Android/", sites[2].startUrl(4, "/r/Android/"))
+    }
+
+    @Test fun chatsStayInTheSelectedProfileAndUseDesktopWeb() {
+        for (site in listOf(sites[3], sites[8])) {
+            assertEquals(INBOX, site.chatUrl("https://m.facebook.com/messages"))
+            assertEquals(INBOX + "t/42?ref=x", site.chatUrl("https://m.messenger.com/t/42?ref=x"))
+            assertEquals(INBOX + "t/42", site.chatUrl("fb-messenger://thread/42"))
+            assertEquals(INBOX, site.chatUrl("intent://inbox/#Intent;package=com.facebook.orca;end"))
+            assertEquals(INBOX, site.chatUrl(INBOX))
+            assertNull(site.chatUrl("https://www.facebook.com/login/?next=/messages/"))
+            assertNull(site.chatUrl("https://www.messenger.com.example.org/t/42"))
+            assertNull(site.chatUrl("intent://example.org/#Intent;package=com.other;end"))
+        }
+        assertNull(sites[1].chatUrl("fb-messenger://thread/42"))
+        val desktop = desktopAgent("Mozilla/5.0 (Linux; Android 15; wv) Chrome/145.1 Mobile")
+        assertTrue(desktop.contains("Chrome/145.1"))
+        assertFalse(desktop.contains("Mobile"))
+    }
+
+    @Test fun youtubeAdPathsLeaveVideoAndPlayerDataAlone() {
+        val rules = AdRules("")
+        assertTrue(rules.blocks("m.youtube.com", "/pagead/interaction/"))
+        assertTrue(rules.blocks("www.youtube.com", "/youtubei/v1/ad_break"))
+        assertFalse(rules.blocks("www.youtube.com", "/youtubei/v1/player"))
+        assertFalse(rules.blocks("r2.googlevideo.com", "/videoplayback"))
+        assertFalse(rules.blocks("notyoutube.com", "/pagead/interaction/"))
     }
     @Test fun pauseDisablesScriptsNetworkRulesAndPlaybackGuard() {
         val custom = "||ads.example.org^"

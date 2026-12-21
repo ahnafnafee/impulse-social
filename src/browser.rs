@@ -134,9 +134,9 @@ const SITES: [Site; 9] = [
     Site {
         name: "Messenger",
         destinations: &[
-            "https://www.messenger.com/",
-            "https://www.messenger.com/requests/",
-            "https://www.messenger.com/archived/",
+            "https://www.facebook.com/messages/",
+            "https://www.facebook.com/messages/requests/",
+            "https://www.facebook.com/messages/archived/",
         ],
         hosts: &[
             "www.messenger.com",
@@ -176,8 +176,11 @@ pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
         destination.name.to_ascii_lowercase(),
         options.start_path
     );
+    let root = format!("https://{}/", destination.hosts[0]);
     let home = if options.start_path.starts_with('/') && destination.accepts(&custom) {
         custom.as_str()
+    } else if options.landing == crate::HOME && destination.name != "Messenger" {
+        root.as_str()
     } else {
         preset
     };

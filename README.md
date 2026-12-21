@@ -49,18 +49,18 @@ cargo run --bin impulse-social --locked
 
 ## Supported sites
 
-Tap a site to open it. Use the tune icon beside its name to choose among 28 starting pages across nine sites.
+Sites open on Home by default, and Messenger opens Chats. Tap **Opens to** to choose another starting page or enter a custom path.
 
 | Site | Default | Other starting pages |
 | --- | --- | --- |
-| Instagram | Direct | Activity, Search |
-| YouTube | Subscriptions | Watch later, History |
-| Reddit | Messages | Saved, Chat |
-| Facebook | Messages | Marketplace, Events, Groups |
-| Pinterest | Search | Updates, Inbox |
-| Threads | Search | Activity, Saved |
-| TikTok | Inbox | Following, Search |
-| Tumblr | Inbox | Likes, Following |
+| Instagram | Home | Direct, Activity, Search |
+| YouTube | Home | Subscriptions, Watch later, History |
+| Reddit | Home | Messages, Saved, Chat |
+| Facebook | Home | Messages, Marketplace, Events, Groups |
+| Pinterest | Home | Search, Updates, Inbox |
+| Threads | Home | Search, Activity, Saved |
+| TikTok | Home | Inbox, Following, Search |
+| Tumblr | Home | Inbox, Likes, Following |
 | Messenger | Chats | Requests, Archived |
 
 Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in behavior may vary by account and WebView.
@@ -68,6 +68,7 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in be
 ## Features
 
 - [Choose filters per site](docs/user-guide.md#choose-what-to-hide) for feeds, short videos, sponsored posts, comments, and autoplay.
+- [Play YouTube in the background](docs/user-guide.md#youtube) on Android and filter player ads on your device.
 - [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs and Reels rows, or [tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
 - [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.
 - [Mute words and accounts](docs/user-guide.md#muted-words-and-accounts), write CSS selectors, or block ad domains inside Android WebView.

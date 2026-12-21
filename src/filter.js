@@ -25,7 +25,7 @@ function installFocus(options) {
             destinations: ["subscriptions", "Watch later", "history"],
             suggestions: '#related, ytd-watch-next-secondary-results-renderer, ytm-watch-next-secondary-results-renderer',
             clips: 'ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts], ytd-rich-item-renderer:has(a[href^="/shorts/"]), ytm-shorts-lockup-view-model, a[href^="/shorts"]',
-            ads: 'ytd-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, #masthead-ad, #player-ads',
+            ads: 'ytd-ad-slot-renderer, ytm-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytd-banner-promo-renderer, ytm-companion-ad-renderer, ytd-companion-slot-renderer, .ytp-ad-overlay-container, #masthead-ad, #player-ads',
             comments: 'ytd-comments, ytm-comment-section-renderer, ytm-comments-entry-point-header-renderer, #comments',
             counts: '.view-count, #metadata-line .inline-metadata-item:first-child, like-button-view-model .yt-spec-button-shape-next__button-text-content, #view-count',
             stories: '#related, ytd-watch-next-secondary-results-renderer, ytm-watch-next-secondary-results-renderer',
@@ -188,6 +188,51 @@ function installFocus(options) {
         compact ? selectors.media + "{max-height:160px!important;object-fit:contain!important}" : "",
         gray ? "html::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:2147483647;backdrop-filter:grayscale(1)}" : "",
     ].join("\n");
+
+    const youtubeAds = options.ads && site === "YouTube" && /^(www\.|m\.)?youtube\.com$/.test(location.hostname);
+    if (youtubeAds) {
+        // The initial page and the in-page video player receive separate payloads.
+        // Leave playback URLs, captions, authentication and unrelated requests alone.
+        function stripPlayerAds(player) {
+            if (!player || typeof player !== "object") return player;
+            for (const key of ["adPlacements", "playerAds", "adSlots", "adBreakHeartbeatParams"]) {
+                delete player[key];
+            }
+            return player;
+        }
+        let initial = stripPlayerAds(window.ytInitialPlayerResponse);
+        const descriptor = Object.getOwnPropertyDescriptor(window, "ytInitialPlayerResponse");
+        if (!descriptor || (descriptor.configurable && descriptor.writable)) {
+            Object.defineProperty(window, "ytInitialPlayerResponse", {
+                configurable: true, enumerable: true,
+                get: () => initial,
+                set: value => { initial = stripPlayerAds(value); },
+            });
+        }
+        const fetchPlayer = window.fetch;
+        if (typeof fetchPlayer === "function") {
+            window.fetch = async function(input, ...args) {
+                const response = await fetchPlayer.call(this, input, ...args);
+                if (!response.ok || !response.url) return response;
+                const url = new URL(response.url);
+                if (url.origin !== location.origin || url.pathname !== "/youtubei/v1/player") return response;
+                try {
+                    const data = await response.clone().json();
+                    if (!data?.adPlacements && !data?.playerAds && !data?.adSlots) return response;
+                    const headers = new Headers(response.headers);
+                    headers.delete("content-length");
+                    headers.delete("content-encoding");
+                    const clean = new Response(JSON.stringify(stripPlayerAds(data)), {
+                        headers, status: response.status, statusText: response.statusText,
+                    });
+                    Object.defineProperty(clean, "url", {value: response.url});
+                    return clean;
+                } catch {
+                    return response;
+                }
+            };
+        }
+    }
 
     let gesture = -Infinity;
     function record(event) {
@@ -362,6 +407,11 @@ function installFocus(options) {
     let previousPath = location.pathname;
     function apply() {
         if (!document.head || !document.body) return;
+        if (youtubeAds) {
+            const ad = document.querySelector("#movie_player.ad-showing, .html5-video-player.ad-interrupting");
+            const skip = ad?.querySelector(".ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-slot button, .videoAdUiSkipButton");
+            if (skip && !skip.disabled && skip.getClientRects().length) skip.click();
+        }
         if (!style.isConnected) document.head.append(style);
         const path = location.pathname.toLowerCase();
         const root = path === "/" && mainHost;

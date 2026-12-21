@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
@@ -7,6 +9,8 @@
         android:label="Impulse Social"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <service android:name=".PlaybackService" android:exported="false"
+            android:stopWithTask="true" android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".BrowserActivity"
             android:hardwareAccelerated="false"
             android:exported="false"

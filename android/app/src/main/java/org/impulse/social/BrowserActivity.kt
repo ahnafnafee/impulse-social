@@ -43,8 +43,11 @@ internal class AdRules(custom: String) {
             }
         }
     }
-    fun blocks(host: String?): Boolean {
+    fun blocks(host: String?, path: String? = null): Boolean {
         var domain = host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
+        if ((domain == "youtube.com" || domain.endsWith(".youtube.com")) && path != null &&
+            (path.startsWith("/pagead/") || path.startsWith("/api/stats/ads") ||
+             path.startsWith("/get_midroll_info") || path == "/youtubei/v1/ad_break")) return true
         while (domain.isNotEmpty()) {
             if (domain in domains) return true
             domain = domain.substringAfter('.', "")
@@ -57,10 +60,11 @@ internal class Site(val name: String, paths: List<String>, vararg allowed: Strin
     private val hosts = allowed.toSet()
     // A custom path can never supply the origin.
     val destinations = paths.map { if (it.startsWith('/')) "https://${allowed.first()}$it" else it }
-    fun landing(index: Int) = destinations.getOrElse(index) { destinations.first() }
+    fun landing(index: Int) = if (index == 4 && name != "Messenger") "https://$allowedHost/"
+        else destinations.getOrElse(index) { destinations.first() }
     fun startUrl(index: Int, path: String): String {
         if (!path.startsWith("/") || path.startsWith("//") || '\\' in path) return landing(index)
-        val url = "https://${URI(destinations.first()).host}$path"
+        val url = "https://${allowedHost}$path"
         return if (accepts(url)) url else landing(index)
     }
     fun accepts(raw: String): Boolean = runCatching {
@@ -69,6 +73,7 @@ internal class Site(val name: String, paths: List<String>, vararg allowed: Strin
             (uri.port == -1 || uri.port == 443)
     }.getOrDefault(false)
 
+    private val allowedHost = allowed.first()
     val origins = hosts.map { "https://$it" }.toSet()
 
     // Profile 1 must keep the exact store name used before account switching.
@@ -88,7 +93,7 @@ internal val sites = listOf(
         "www.reddit.com", "reddit.com", "old.reddit.com", "accounts.reddit.com", "chat.reddit.com"),
     Site("Facebook", listOf("/messages/", "/marketplace/", "/events/", "/groups/"),
         "www.facebook.com", "facebook.com", "m.facebook.com", "accountscenter.facebook.com",
-        "www.messenger.com", "messenger.com"),
+        "www.messenger.com", "messenger.com", "m.messenger.com"),
     Site("Pinterest", listOf("/search/pins/", "/news/", "/messages/"),
         "www.pinterest.com", "pinterest.com", "m.pinterest.com"),
     Site("Threads", listOf("/search", "/activity", "/saved"),
@@ -97,7 +102,7 @@ internal val sites = listOf(
         "www.tiktok.com", "tiktok.com", "m.tiktok.com", "login.tiktok.com"),
     Site("Tumblr", listOf("/inbox", "/likes", "/following"),
         "www.tumblr.com", "tumblr.com", "m.tumblr.com", "accounts.tumblr.com"),
-    Site("Messenger", listOf("/", "/requests/", "/archived/"),
+    Site("Messenger", listOf(INBOX, INBOX + "requests/", INBOX + "archived/"),
         "www.messenger.com", "messenger.com", "m.messenger.com", "www.facebook.com",
         "facebook.com", "m.facebook.com", "accountscenter.facebook.com"),
 )
@@ -110,7 +115,7 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
 
 @Suppress("DEPRECATION")
 class BrowserActivity : Activity() {
-    private var browser: WebView? = null
+    private var browser: PlaybackView? = null
     private lateinit var content: FrameLayout
     private lateinit var progress: ProgressBar
     private lateinit var cookies: CookieManager
@@ -186,10 +191,13 @@ class BrowserActivity : Activity() {
     }
 
     private fun openSite(options: JSONObject, state: Bundle?) {
-        val index = options.optInt("landing", 0)
-        val landing = site.startUrl(index, options.optString("start_path"))
+        val index = options.optInt("landing", 4)
+        val requested = site.startUrl(index, options.optString("start_path"))
+        val chat = site.chatUrl(requested)
+        val landing = chat ?: requested
         options.remove("start_path")
-        options.put("site", site.name).put("home", site.landing(index))
+        // The feed shield always needs an unblocked exit, even from Home.
+        options.put("site", site.name).put("home", site.landing(if (index == 4) 0 else index))
         val filters = SessionFilters(options.optBoolean("paused"), options.optBoolean("ads"),
             options.optBoolean("autoplay", true), options.optString("custom"))
         val darkPage = when (options.optInt("website_colors")) {
@@ -197,13 +205,17 @@ class BrowserActivity : Activity() {
             2 -> false
             else -> dark
         }
-        val script = if (filters.enabled || darkPage) {
+        val background = site.name == "YouTube" && options.optBoolean("background_play", true)
+        val facebook = site.name == "Facebook"
+        val script = if (filters.enabled || darkPage || facebook || background) {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
             buildString {
                 append("(() => { if (window !== window.top || window.__impulseInstalled || !")
                 append(org.json.JSONArray(site.origins))
                 append(".includes(location.origin)) return; window.__impulseInstalled = true;\n")
+                if (background) append(PLAYBACK_EVENTS)
+                if (facebook) append(FACEBOOK_LINKS)
                 if (filters.enabled) append("(${bundle.source})($options);\n")
                 // Bind the bundled UMD module locally. Never expose an Android bridge,
                 // change page fetch permissions or inject into third-party frames.
@@ -218,7 +230,7 @@ class BrowserActivity : Activity() {
         val fixtureFile = filesDir.resolve("fixture.html")
         val fixture = if (BuildConfig.DEBUG && fixtureFile.isFile) fixtureFile.readText() else null
 
-        val web = WebView(this)
+        val web = PlaybackView(this)
         browser = web
         isolated = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
         cookies = if (isolated) {
@@ -230,6 +242,22 @@ class BrowserActivity : Activity() {
             CookieManager.getInstance()
         }
         updateProfileButton()
+        if (background) web.bindPlayback()
+        val mobileAgent = web.settings.userAgentString
+        var desktop = false
+        fun setDesktop(enabled: Boolean) {
+            if (desktop == enabled) return
+            desktop = enabled
+            web.settings.apply {
+                useWideViewPort = enabled
+                loadWithOverviewMode = enabled
+                setSupportZoom(true)
+                builtInZoomControls = enabled
+                displayZoomControls = false
+                userAgentString = if (enabled) desktopAgent(mobileAgent) else mobileAgent
+            }
+        }
+        setDesktop(chat != null || site.name == "Messenger" || state?.getBoolean("desktop") == true)
         profileButton.isEnabled = true
         web.settings.apply {
             javaScriptEnabled = true
@@ -261,7 +289,18 @@ class BrowserActivity : Activity() {
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
-                if (fixture == null && site.accepts(request.url.toString())) return false
+                val raw = request.url.toString()
+                if (fixture == null && request.method == "GET") {
+                    val target = site.chatUrl(raw)
+                    if (target != null && (!desktop || target != raw)) {
+                        setDesktop(true)
+                        view.loadUrl(target)
+                        return true
+                    }
+                    if (desktop && facebook && target == null && site.accepts(raw) &&
+                        request.hasGesture() && request.url.path == "/") setDesktop(false)
+                }
+                if (fixture == null && site.accepts(raw)) return false
                 toast("This link is outside the current site.")
                 return true
             }
@@ -271,13 +310,14 @@ class BrowserActivity : Activity() {
                         mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(fixture.toByteArray()))
                 }
                 if (fixture != null || (request.isForMainFrame && !site.accepts(request.url.toString())) ||
-                    (!request.isForMainFrame && filters.rules?.blocks(request.url.host) == true)) {
+                    (!request.isForMainFrame && filters.rules?.blocks(request.url.host, request.url.path) == true)) {
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(),
                         ByteArrayInputStream(byteArrayOf()))
                 }
                 return null
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                if (background) web.stopPlayback()
                 notice.visibility = View.GONE
                 if (!site.accepts(url)) {
                     view.stopLoading()
@@ -291,6 +331,14 @@ class BrowserActivity : Activity() {
                 if (!site.accepts(url)) return
                 if (script.isNotEmpty() && !early) view.evaluateJavascript(script, null)
                 BrowserRuntime.persist(cookies)
+            }
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                // Facebook can swap routes with pushState without sending a request.
+                if (facebook && !desktop && fixture == null) {
+                    val target = site.chatUrl(url) ?: return
+                    setDesktop(true)
+                    view.loadUrl(target)
+                }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) showError("Could not load ${site.name}. Check your connection and reload.")
@@ -602,6 +650,7 @@ class BrowserActivity : Activity() {
         state.putLong("start", start)
         state.putInt("profile", profile)
         state.putBoolean("isolated", isolated)
+        state.putBoolean("desktop", browser?.settings?.useWideViewPort == true)
         if (::profiles.isInitialized && profiles.selected == profile) browser?.saveState(state)
         super.onSaveInstanceState(state)
     }
@@ -617,7 +666,7 @@ class BrowserActivity : Activity() {
 
     override fun onPause() {
         if (::clock.isInitialized) {
-            browser?.onPause()
+            browser?.takeUnless { it.started }?.onPause()
             if (::cookies.isInitialized) BrowserRuntime.persist(cookies)
             clock.removeCallbacks(ticker)
             if (limit > 0 && !isFinishing) {
@@ -635,6 +684,7 @@ class BrowserActivity : Activity() {
     private fun disposeBrowser() {
         val web = browser ?: return
         browser = null
+        web.stopPlayback()
         content.removeView(web)
         web.destroy()
     }

@@ -1,7 +1,7 @@
 #[cfg(not(target_os = "android"))]
 mod browser;
-mod ui;
 mod theme;
+mod ui;
 
 use chrono::{Days, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,9 @@ fn spawn_with_options(command: &mut Command, options: &Options) -> io::Result<Ch
     Ok(child)
 }
 
+// Existing saved presets use indices 0..3. Reserve the next ID for the site root.
+const HOME: usize = 4;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Options {
@@ -48,6 +51,7 @@ struct Options {
     pub advanced: BTreeSet<String>,
     pub muted: String,
     pub speed: u32,
+    background_play: bool,
     short: bool,
     feed: bool,
     gray: bool,
@@ -65,13 +69,14 @@ impl Default for Options {
         Self {
             paused: false,
             website_colors: 0,
-            landing: 0,
+            landing: HOME,
             start_path: String::new(),
             advanced: BTreeSet::new(),
             muted: String::new(),
             speed: 100,
+            background_play: true,
             short: true,
-            feed: true,
+            feed: false,
             gray: false,
             ads: true,
             comments: false,
@@ -149,6 +154,8 @@ struct Day {
 
 #[derive(Deserialize, Serialize)]
 struct State {
+    #[serde(default)]
+    home_defaults: bool,
     goal: u32,
     #[serde(skip)]
     expanded: bool,
@@ -198,6 +205,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             goal: 30,
+            home_defaults: true,
             expanded: false,
             bloom: None,
             path_editor: rune::TextEdit::new(""),
@@ -225,6 +233,35 @@ impl Default for State {
 }
 
 impl State {
+    fn back_target(&self) -> Option<usize> {
+        match self.page {
+            1..=3 => Some(0),
+            5..=7 | 9 | 11 => Some(self.previous_page),
+            8 | 10 => Some(2),
+            _ => None,
+        }
+    }
+
+    fn migrate_home_defaults(&mut self) {
+        if self.home_defaults {
+            return;
+        }
+        for options in &mut self.filters {
+            // Old versions saved all settings, including untouched presets.
+            // Keep customized spaces intact and only migrate once.
+            if *options
+                == (Options {
+                    landing: 0,
+                    feed: options.feed,
+                    ..Options::default()
+                })
+            {
+                *options = Options::default();
+            }
+        }
+        self.home_defaults = true;
+    }
+
     fn init() -> Self {
         // Headless scenes and scripts never touch real preferences or sessions.
         #[cfg(not(target_os = "android"))]
@@ -258,6 +295,7 @@ impl State {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Self::default(),
             Err(e) => return Err(e),
         };
+        s.migrate_home_defaults();
         s.editors = std::array::from_fn(|i| rune::TextEdit::new(&s.filters[i].custom));
         s.muted_editors = std::array::from_fn(|i| rune::TextEdit::new(&s.filters[i].muted));
         s.storage = Some((path, lock));
@@ -464,12 +502,10 @@ fn spec() -> rune::AppSpec<State> {
             if k.key != rune::Key::Escape {
                 return false;
             }
-            match s.page {
-                1..=3 => s.page = 0,
-                5..=7 | 9 | 11 => s.page = s.previous_page,
-                8 | 10 => s.page = 2,
-                _ => return false,
-            }
+            let Some(page) = s.back_target() else {
+                return false;
+            };
+            s.page = page;
             true
         }),
         min_size: Some((360., 540.)),
@@ -544,6 +580,28 @@ mod tests {
             .env("IMPULSE_TEST_RECEIVER", "1");
         let mut child = spawn_with_options(&mut command, &options).unwrap();
         assert!(child.wait().unwrap().success());
+    }
+
+    #[test]
+    fn home_defaults_migrate_once_without_overwriting_custom_spaces() {
+        let mut state: State = serde_json::from_value(serde_json::json!({
+            "goal":30,"minutes":0,"days":{},
+            "filters":[{"landing":0,"feed":true},{"landing":1,"feed":true},
+                       {"landing":0,"start_path":"/r/example/"},{"landing":0,"advanced":["badges"]}]
+        }))
+        .unwrap();
+        state.migrate_home_defaults();
+        assert_eq!(state.filters[0].landing, HOME);
+        assert!(!state.filters[0].feed);
+        assert_eq!(state.filters[1].landing, 1);
+        assert!(state.filters[1].feed);
+        assert_eq!(state.filters[2].start_path, "/r/example/");
+        assert_eq!(state.filters[3].landing, 0);
+        state.filters[0].landing = 0;
+        let mut restored: State =
+            serde_json::from_value(serde_json::to_value(state).unwrap()).unwrap();
+        restored.migrate_home_defaults();
+        assert_eq!(restored.filters[0].landing, 0);
     }
 
     #[test]

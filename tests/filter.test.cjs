@@ -5,7 +5,48 @@ const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const script = readFileSync(require.resolve("../src/filter.js"), "utf8");
 
-function page(options) {
+function androidScript(file, name) {
+    const kotlin = readFileSync(require.resolve("../android/app/src/main/java/org/impulse/social/" + file + ".kt"), "utf8");
+    return kotlin.split('const val ' + name + ' = """')[1].split('"""')[0];
+}
+
+test("Facebook tabs open the web inbox without intercepting other controls", () => {
+    let click, target;
+    const location = {hostname:"m.facebook.com", pathname:"/", origin:"https://m.facebook.com",
+        assign(url) { target = url; }};
+    const window = {addEventListener(type, handler) { if (type === "click") click = handler; }};
+    runInNewContext(androidScript("Messaging", "FACEBOOK_LINKS"), {location, window, URL});
+    function tap(href, label) {
+        target = null;
+        const node = {getAttribute: key => key === "href" ? href : label};
+        click({isTrusted:true, target:{closest:()=>node}, preventDefault(){}, stopImmediatePropagation(){}});
+        return target;
+    }
+    assert.equal(tap(null, "Messenger"), "https://www.facebook.com/messages/");
+    assert.equal(tap("/messages/t/123", ""), "https://m.facebook.com/messages/t/123");
+    assert.equal(tap("/groups/", "Groups"), null);
+    assert.equal(tap("https://www.facebook.com.example.org/messages/", "Messages"), null);
+});
+
+test("the Android playback service follows audible media without reporting duplicates", () => {
+    const events = {}, reports = [];
+    const media = {paused:true, muted:true, volume:1};
+    const document = {querySelectorAll:()=>[media], addEventListener:(name, fn)=>events[name]=fn};
+    const window = {impulsePlayback:{postMessage:state=>reports.push(state)}};
+    runInNewContext(androidScript("Playback", "PLAYBACK_EVENTS"), {document, window});
+    media.paused = false;
+    events.playing();
+    assert.deepEqual(reports, []);
+    media.muted = false;
+    events.volumechange();
+    events.playing();
+    media.ended = true;
+    events.ended();
+    events.pause();
+    assert.deepEqual(reports, ["playing","paused"]);
+});
+
+function page(options, fetch) {
     const elements = {};
     const events = {};
     const location = new URL(options.home);
@@ -22,7 +63,7 @@ function page(options) {
         constructor(callback) { events.mutate = callback; }
         observe() {}
     }
-    const window = { addEventListener(name, fn) { events[name] = fn; } };
+    const window = { fetch, addEventListener(name, fn) { events[name] = fn; } };
     window.top = window;
     const document = {
         head: { append(node) { node.isConnected = true; } },
@@ -55,7 +96,7 @@ function page(options) {
     };
     let clock = 0;
     const inject = () => runInNewContext("(" + script + ")(options)", {
-        options, window, document, location, URL, HTMLMediaElement, MutationObserver, NodeFilter: {SHOW_TEXT: 4},
+        options, window, document, location, URL, Headers, Response, HTMLMediaElement, MutationObserver, NodeFilter: {SHOW_TEXT: 4},
         performance: { now: () => clock },
         setInterval(fn) { assert.equal(events.tick, undefined); events.tick = fn; },
     });
@@ -63,6 +104,44 @@ function page(options) {
     events.DOMContentLoaded?.();
     return { ...elements, location, window, document, media, events, inject, advance(ms) { clock += ms; } };
 }
+
+test("YouTube removes player ads from initial loads and subsequent videos only", async () => {
+    const home = "https://m.youtube.com/";
+    const payload = () => ({playerAds:[{}], adPlacements:[{}], adSlots:[{}], streamingData:{formats:[1]}, captions:{}});
+    const original = path => {
+        const res = Response.json(payload());
+        Object.defineProperty(res, "url", {value: home + path});
+        return res;
+    };
+    const {window, style} = page({site:"YouTube", home, ads:true}, original);
+    assert.match(style.textContent, /ytm-ad-slot-renderer/);
+    window.ytInitialPlayerResponse = payload();
+    const expected = {streamingData:{formats:[1]}, captions:{}};
+    assert.deepEqual(window.ytInitialPlayerResponse, expected);
+    assert.deepEqual(await (await window.fetch("youtubei/v1/player?key=x")).json(), expected);
+    assert.deepEqual(await (await window.fetch("youtubei/v1/browse")).json(), payload());
+    for (const opts of [{ads:false}, {ads:true,paused:true}, {ads:true,home:"https://accounts.google.com/"}]) {
+        const p = page({site:"YouTube", home, ...opts}, original);
+        p.window.ytInitialPlayerResponse = payload();
+        assert.deepEqual(p.window.ytInitialPlayerResponse, payload());
+        assert.equal(p.window.fetch, original);
+    }
+});
+
+test("YouTube clicks only visible enabled skip controls during a player ad", () => {
+    const p = page({site:"YouTube", home:"https://www.youtube.com/", ads:true});
+    let clicks = 0;
+    const skip = {disabled:true, getClientRects:()=>[{}], click:()=>clicks++};
+    p.document.querySelector = selector => selector.includes(".ad-showing") ? {querySelector:()=>skip} : null;
+    p.events.tick();
+    assert.equal(clicks, 0);
+    skip.disabled = false;
+    p.events.tick();
+    assert.equal(clicks, 1);
+    skip.getClientRects = () => [];
+    p.events.tick();
+    assert.equal(clicks, 1);
+});
 
 test("the feed shield stops new playback without repeated document scans", () => {
     const p = page({site: "Reddit", home: "https://www.reddit.com/message/inbox/", feed: true});

@@ -12,18 +12,18 @@ Impulse Social is an open-source Android app with a Windows companion. Tap a net
 
 Tap a site's logo or name on Home to open it. Tap **Opens to** underneath to change where it starts. Choose a preset such as **Marketplace** for Facebook, or enter a path such as `/r/Android/` for Reddit and tap **Save custom page**. You can also paste an HTTPS link on the site's main domain. The page is saved locally for that space across profiles. Avoid links with private sign-in codes.
 
-Choose a preset again to clear the custom page. If a filter blocks a custom page, the return button leads to the last preset. You can also edit the start page from the site's sliders.
+Choose a preset again to clear the custom page. Choosing **Home** also turns off **Hide home feed**. If you later block Home, the return button takes you to the first alternative below. You can also edit the start page from the site's sliders.
 
 | Site | Default | Other starting pages |
 | --- | --- | --- |
-| Instagram | Direct | Activity, Search |
-| YouTube | Subscriptions | Watch later, History |
-| Reddit | Messages | Saved, Chat |
-| Facebook | Messages | Marketplace, Events, Groups |
-| Pinterest | Search | Updates, Inbox |
-| Threads | Search | Activity, Saved |
-| TikTok | Inbox | Following, Search |
-| Tumblr | Inbox | Likes, Following |
+| Instagram | Home | Direct, Activity, Search |
+| YouTube | Home | Subscriptions, Watch later, History |
+| Reddit | Home | Messages, Saved, Chat |
+| Facebook | Home | Messages, Marketplace, Events, Groups |
+| Pinterest | Home | Search, Updates, Inbox |
+| Threads | Home | Search, Activity, Saved |
+| TikTok | Home | Inbox, Following, Search |
+| Tumblr | Home | Inbox, Likes, Following |
 | Messenger | Chats | Requests, Archived |
 
 Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in access to every destination has not been verified. A site may redirect to sign-in or offer a different page in its mobile layout.
@@ -32,7 +32,7 @@ The Material 3 Expressive dashboard uses [Rune](https://github.com/anomalyco/run
 
 ## Customize Home and appearance
 
-Choose **Manage** beside **Your spaces** or go to **Settings → Shown on Home**. Turn off a site to hide its shortcut. You can restore it here at any time. Hidden spaces keep their filters, sign-ins and activity.
+Choose **Manage** beside **Your spaces** or go to **Settings → Shown on Home**. Turn off a site to hide its shortcut and its row in **Activity**. Recorded time still counts toward your goal and weekly totals. Restore the space here to see its activity again. Its filters and sign-ins stay intact.
 
 In **Settings → Appearance**, choose **Follow system**, **Light**, **Dark**, **GitHub dark**, **Slack aubergine**, or either high-contrast option. **Material You** uses Android 12 or later system colors and follows night mode. It falls back to the Impulse light and dark colors on other platforms.
 
@@ -48,11 +48,11 @@ Switching opens the starting page in a separate browser profile. Finish any draf
 
 ## Choose what to hide
 
-Open **Settings → Filters by space** and select a site by name, or tap its sliders on Home. Each row shows the number of enabled controls or whether filters are paused. Feed-based sites start with filters for the home feed, short videos or video posts, and ads. [Messenger](#messenger) has chat controls instead. Presets apply only to features available for the selected site.
+Open **Settings → Filters by space** and select a site by name, or tap its sliders on Home. Each row shows the number of enabled controls or whether filters are paused. Home feeds are visible by default. Filters for short videos or video posts and ads start enabled. [Messenger](#messenger) has chat controls instead.
 
 | Preset | Effect |
 | --- | --- |
-| Focus | Adds filters for stories or related content, counts, autoplay, suggestions, and badges. Also stops loops and cleans links. |
+| Focus | Hides the home feed, stories or related content, counts, suggestions, and badges. Also stops autoplay and loops and cleans links. |
 | Lighter | Keeps ad filtering and stops autoplay, while allowing the feed and videos. |
 | Reset | Restores the default switches. |
 
@@ -81,6 +81,12 @@ Shared controls vary by site.
 - **Media** can start videos muted, stop native looping, or hide post images and videos. Set **Playback speed** separately, from 0.75× to 2×. Sites can override playback settings or restart videos using scripts.
 - **Actions** can ask for confirmation when you select a button labeled Like, Upvote, Follow, or Subscribe in English. Unrecognized buttons may still act immediately. **Clean tracking from links** removes common parameters such as `utm_source` and `fbclid` from clicked links.
 
+### YouTube
+
+On Android, **Play in background** is on by default. Start a video with sound, then switch apps. Use Android's media controls to pause or resume. Closing the browser, switching profiles or reaching the session timer ends playback. Turn the switch off in YouTube's space settings to pause when you leave Impulse.
+
+**Block ads** filters YouTube player ad data and sponsored cards and presses visible skip buttons. It can miss ads delivered as part of the video stream. It does not load browser extensions.
+
 ### Threads
 
 <img src="threads.png" width="270" alt="Threads start pages, video posts and trending topics"> <img src="threads-advanced.png" width="270" alt="Advanced controls for Threads navigation and feed prompts">
@@ -103,7 +109,7 @@ Under **Tabs to hide**, choose Watch, Marketplace, Groups, Gaming, Friends, or N
 
 ### Messenger
 
-Choose **Messenger → Requests** to check message requests directly or **Archived** to reopen older conversations. Messenger may redirect through Facebook for sign-in.
+On Android, Messenger and Facebook's Messages shortcut open the desktop web inbox at Facebook. Pinch to zoom. Opening Messages from Facebook keeps the current Facebook profile. The separate Messenger space has its own sign-in. Choose **Messenger → Requests** to check message requests or **Archived** to reopen older conversations.
 
 Use **Chats and media** to hide stories, sponsored messages, and discovery links. You can also stop autoplay, shrink media, or use grayscale. In **Advanced filters**, hide suggested chats and notification badges or start videos muted.
 
