@@ -531,14 +531,22 @@ function installFocus(options) {
                 return media.play().catch(() => resumed.delete(media));
             };
         }
-        document.addEventListener("play", event => {
+        // A watch page can replace its video when the stream changes. Let
+        // Reader identify a continuation before its document listener checks
+        // for offscreen previews, even when Reader was enabled after load.
+        const youtubePlayback = autoplay && site === "YouTube";
+        const playRoot = youtubePlayback ? window : document;
+        playRoot.addEventListener("play", event => {
             const media = event.target;
             if (!(media instanceof HTMLMediaElement)) return;
             if (videoRules) configure(media);
+            if (!autoplay) return;
             const until = resumed.get(media);
             resumed.delete(media);
-            if (until && performance.now() < until) return;
-            if (!autoplay || performance.now() - gesture < 1500) return;
+            const now = performance.now();
+            const authorized = now < (until ?? 0) || now - gesture < 1500;
+            if (youtubePlayback && window.__impulseReaderPlayback?.(media, authorized) === true) return;
+            if (authorized) return;
             media.autoplay = false;
             media.pause();
             media.controls = true;

@@ -337,6 +337,83 @@ test("Android resume bypasses Stop autoplay once for the selected YouTube player
     assert.equal(p.media.paused,true);
 });
 
+test("only a trusted gesture or Android resume can authorize a new YouTube Reader play", () => {
+    const options = {site:"YouTube", home:"https://m.youtube.com/watch?v=abc123", autoplay:true};
+    const p = page(options,null,null,true);
+    const grants = [];
+    p.window.__impulseReaderPlayback = (media, authorized) => {
+        grants.push(authorized);
+        return media === p.media;
+    };
+    p.events.keydown({isTrusted:true});
+    p.events.play({target:p.media});
+    p.advance(10000);
+    p.events.keydown({isTrusted:false});
+    p.events.play({target:p.media});
+    assert.equal(p.media.paused,false);
+    const preview = new p.media.constructor();
+    p.events.play({target:preview});
+    assert.equal(preview.paused,true);
+    p.media.pause();
+    p.media.play = () => {
+        p.media.paused = false;
+        p.events.play({target:p.media});
+        return Promise.resolve();
+    };
+    p.window.__impulseResume(p.media);
+    p.events.play({target:p.media});
+    assert.deepEqual(grants,[true,false,false,true,false]);
+
+    const hidden = page({...options,advanced:["hide_video"]});
+    hidden.window.__impulseReaderPlayback = () => true;
+    hidden.media.paused = false;
+    hidden.events.play({target:hidden.media});
+    assert.equal(hidden.media.paused,true);
+});
+
+require("./chromium.cjs").browserTest("Stop autoplay follows Reader through a YouTube stream replacement", `
+    const location = new URL("https://m.youtube.com/watch?v=abc123");
+    window.impulsePlayback = {};
+    document.body.innerHTML = '<ytm-player><div id="movie_player"></div></ytm-player><aside></aside>';
+    const player = document.getElementById("movie_player");
+    function video(parent) {
+        const media = document.createElement("video");
+        media.className = "html5-main-video";
+        let paused = true;
+        Object.defineProperty(media, "paused", {get:() => paused});
+        media.pause = () => { paused = true; media.dispatchEvent(new Event("pause")); };
+        media.play = async () => {
+            paused = false;
+            media.dispatchEvent(new Event("play"));
+            if (!paused) media.dispatchEvent(new Event("playing"));
+        };
+        parent.append(media);
+        return media;
+    }
+    const original = video(player);
+    original.setAttribute("data-impulse-reader-video", "");
+    ${readFileSync(require.resolve("../android/app/src/main/assets/reader-player.js"), "utf8")}
+    if (!window.__impulseReaderPlayer(true)) throw new Error("Pin failed");
+    (${script})({site:"YouTube", home:location.href, autoplay:true});
+    await original.play();
+    if (!original.paused) throw new Error("Unauthorized start");
+    await window.__impulseResume(original);
+    if (original.paused) throw new Error("Android play rejected");
+    original.pause();
+    await original.play();
+    if (original.paused) throw new Error("Same player could not continue");
+    original.remove();
+    const replacement = video(player);
+    await replacement.play();
+    if (replacement.paused) throw new Error("Replacement stopped by a play listener");
+    const preview = video(document.querySelector("aside"));
+    await preview.play();
+    if (!preview.paused) throw new Error("Preview played");
+    location.search = "?v=other";
+    await replacement.play();
+    if (!replacement.paused) throw new Error("New watch inherited permission");
+`);
+
 function page(options, fetch, XMLHttpRequest, androidPlayback = false) {
     const elements = {};
     const events = {};

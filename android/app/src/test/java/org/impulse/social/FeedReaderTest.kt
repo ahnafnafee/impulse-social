@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FeedReaderTest {
+    @Test fun keepOnlyTheSameYouTubeWatchPlayerAcrossHistoryUpdates() {
+        val youtube = sites.single { it.name == "YouTube" }
+        val watch = "https://m.youtube.com/watch?v=a-1"
+        assertTrue(youtube.sameReaderWatch(watch, watch))
+        assertTrue(youtube.sameReaderWatch(watch, "https://m.youtube.com/watch?list=x&v=a-1&t=85#comments"))
+        for (next in listOf("watch?v=b", "watch?v=a-1&v=b", "watch?t=85", "shorts/a-1", "results?v=a-1")) {
+            assertFalse(youtube.sameReaderWatch(watch, "https://m.youtube.com/$next"))
+        }
+        assertFalse(youtube.sameReaderWatch(watch, "https://www.youtube.com/watch?v=a-1"))
+        assertFalse(youtube.sameReaderWatch(watch, "https://m.youtube.com.evil.example/watch?v=a-1"))
+        assertFalse(sites.single { it.name == "Reddit" }.sameReaderWatch(watch, watch))
+    }
+
     @Test fun keepAnApprovedVideoInReaderWhenThereIsNoPagePlayer() {
         assertEquals(ReaderPlayback.MEDIA, readerPlayback(true, true, false, false, false, 0, direct = true))
         assertEquals(ReaderPlayback.MEDIA, readerPlayback(false, true, true, false, false, 3, direct = true))

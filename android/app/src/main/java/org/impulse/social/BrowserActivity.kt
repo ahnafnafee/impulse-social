@@ -439,7 +439,7 @@ class BrowserActivity : Activity() {
             registration = registerCosmetics()
             checkOnFinish = early && (web.url == null || web.progress < 100)
             if (web.url?.let(site::accepts) == true) {
-                reader?.hide()
+                reader?.beforeCosmeticUpdate()
                 web.evaluateJavascript("window.__impulseCosmeticCleanup?.();\n" + cosmeticCode()) {
                     if (browser === web && web.progress == 100) web.url?.let { reader?.navigate(it) }
                 }

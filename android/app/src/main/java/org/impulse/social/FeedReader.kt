@@ -82,6 +82,18 @@ internal fun Site.readerDetailPage(page: String): Boolean {
     }
 }
 
+// YouTube updates the timestamp, playlist and other history parameters while
+// the same document is playing. A new document always goes through hide().
+internal fun Site.sameReaderWatch(page: String, next: String): Boolean {
+    if (name != "YouTube" || !readerDetailPage(page) || !readerDetailPage(next)) return false
+    val before = URI(page)
+    val after = URI(next)
+    if (before.host != after.host || before.rawPath != "/watch" || after.rawPath != "/watch") return false
+    fun id(uri: URI) = uri.rawQuery.split('&').singleOrNull { it.startsWith("v=") }
+        ?.substringAfter('=')?.takeIf { it.matches(Regex("[\\w-]+")) }
+    return id(before)?.let { it == id(after) } == true
+}
+
 private const val SEARCH_LIMIT = 250
 private val searchFeeds = mapOf(
     "Reddit" to Regex("/(?:r/[\\w+]+/?)?(?:(?:hot|new|rising|top|best|controversial|search)/?)?"),
@@ -641,8 +653,20 @@ internal class FeedReader(
         adapter.notifyDataSetChanged()
     }
 
+    private fun pinnedWatch(url: String) = player && detail && view.parent != null && site.sameReaderWatch(page, url)
+
+    fun beforeCosmeticUpdate() {
+        // The page keeps its live player. Tearing down the overlay here would
+        // resize the WebView twice and collapse an expanded watch session.
+        if (!pinnedWatch(web.url.orEmpty())) hide()
+    }
+
     fun navigate(url: String, manual: Boolean = false) {
         if (url == page && !manual) return
+        if (!manual && pinnedWatch(url)) {
+            page = url
+            return
+        }
         hide()
         if (!site.accepts(url)) return
         page = url
@@ -745,7 +769,8 @@ internal class FeedReader(
             busy = false
             if (page != web.url) return@evaluateJavascript hide()
             val data = runCatching { JSONObject(raw) }.getOrNull()?.takeIf {
-                it.optString("page") == page && it.optBoolean("detail") == detail
+                val source = it.optString("page")
+                (source == page || pinnedWatch(source)) && it.optBoolean("detail") == detail
             }
             val items = data?.optJSONArray("items")
             if (detail && site.name == "Reddit" && hideShorts && data?.optBoolean("blockedVideo") == true) {
