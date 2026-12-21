@@ -10,6 +10,59 @@ function androidScript(file, name) {
     return kotlin.split('const val ' + name + ' = """')[1].split('"""')[0];
 }
 
+const reader = readFileSync(require.resolve("../android/app/src/main/assets/reader.js"), "utf8");
+function readCards(site, host, path, links, {hidden=false,blocked=false,chat=false,dialog=false,hideHome=false}={}) {
+    const window = {};
+    window.top = window;
+    const visible = {closest:()=>null, getClientRects:()=>[{}]};
+    const text = {...visible,innerText:"Quiet morning"};
+    const nodes = links.map(href=>({
+        ...visible, matches:()=>false, querySelector:()=>null,
+        closest:q=>blocked || chat && q.includes('role="log"') ? {} : null, getClientRects:()=>hidden ? [] : [{}],
+        getAttribute:key=>key==="permalink" ? href : null,
+        querySelectorAll:q=>q==="a[href]" ? [{...visible,getAttribute:()=>href}] :
+            /header a|h2 a|strong a/.test(q) ? [{...visible,innerText:"The author"}] :
+            /title|headline|desc|message|span|h1|h2/.test(q) ? [text] : [],
+    }));
+    const document = {querySelectorAll:q=>q.includes("password")?(dialog?[visible]:[]):nodes};
+    const run = runInNewContext("("+reader+")",{window, document, location:new URL("https://"+host+path),
+        URL, getComputedStyle:()=>({visibility:"visible"})});
+    return run(site,false,hideHome,false);
+}
+
+test("Reader keeps one same-origin link per post and drops tracking parameters", () => {
+    for (const [site,host,path,target] of [
+        ["Reddit","www.reddit.com","/r/Android/","/r/Android/comments/test/title/"],
+        ["YouTube","m.youtube.com","/results","/watch?v=Hello-World"],
+        ["Threads","www.threads.com","/following","/@user/post/test"],
+        ["Instagram","www.instagram.com","/","/p/test/"],
+        ["Facebook","www.facebook.com","/","/user/posts/123"],
+        ["Pinterest","www.pinterest.com","/","/pin/12/"],
+        ["TikTok","www.tiktok.com","/following","/@user/video/12"],
+        ["Tumblr","www.tumblr.com","/dashboard","/user/123/title"]
+    ]) {
+        const links = [target+(target.includes("?")?"&":"?")+"tracking=1",target,
+            "https://example.org"+target,"https://me@"+host+target,"javascript:alert(1)","/login"];
+        const {items} = readCards(site,host,path,links);
+        assert.equal(items.length,1,site);
+        assert.equal(items[0].url,"https://"+host+target);
+    }
+});
+
+test("Reader yields to messages, sign-in, hidden posts, blocked feeds and detail pages", () => {
+    const reddit=(path,flags)=>readCards("Reddit","www.reddit.com",path,["/comments/a/"],flags);
+    assert.equal(reddit("/",{hidden:true}).items.length,0);
+    assert.equal(reddit("/",{blocked:true}).items.length,0);
+    assert.equal(reddit("/",{hideHome:true}),null);
+    assert.equal(reddit("/r/popular/",{hideHome:true}),null);
+    assert.equal(readCards("Facebook","www.facebook.com","/",["/user/posts/1"],{chat:true}).items.length,0);
+    assert.equal(readCards("Facebook","www.facebook.com","/",["/permalink.php?id=1"]).items.length,0);
+    assert.equal(reddit("/",{dialog:true}),null);
+    for (const path of ["/login/","/messages/","/comments/a/","/settings/"]) assert.equal(reddit(path),null);
+    assert.equal(readCards("YouTube","m.youtube.com","/watch?v=123",["/watch?v=other"]),null);
+    assert.equal(readCards("Messenger","www.messenger.com","/",[]),null);
+});
+
 test("Facebook tabs open the web inbox without intercepting other controls", () => {
     let click, target;
     const location = {hostname:"m.facebook.com", pathname:"/", origin:"https://m.facebook.com",

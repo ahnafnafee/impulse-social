@@ -8,6 +8,16 @@ Impulse Social is an open-source Android app with a Windows companion. Tap a net
 
 [Windows dashboard](home.png) · [Watch the demo](../.github/assets/impulse-demo.mp4)
 
+## Reader on Android
+
+Open a site's sliders on Home and choose **Feed layout → Reader**. The default is **Website**. Inside a site, **⋯ → Use Reader for feeds** switches layouts without reloading. Tap **Website** above the list to switch back. Impulse remembers your choice for that site across profiles.
+
+Reader builds a native text list from posts visible in the current WebView. It uses the selected profile and the site's existing sign-in. The original site still loads and provides the content. Reader uses no alternate server, API key or separate login. It holds the list in memory for the current page.
+
+Tap a title to open the post, comments or video on the original site. Use Back to return to the feed. **Load more** asks the site to reveal more posts. If the site has no more results or requires an interaction, switch to **Website**. Each list holds up to 300 posts.
+
+Reader recognizes Reddit listings and YouTube search, subscriptions and other video lists. Instagram, Facebook, Pinterest, Threads, TikTok and Tumblr have experimental support for feed cards with readable titles and post links. Image-only posts and cards without a recognizable link can be absent. Sign-in, conversations, playback, unsupported layouts and empty results stay on the website. Messenger always uses the website.
+
 ## Open a site
 
 Tap a site's logo or name on Home to open it. Tap **Opens to** underneath to change where it starts. Choose a preset such as **Marketplace** for Facebook, or enter a path such as `/r/Android/` for Reddit and tap **Save custom page**. You can also paste an HTTPS link on the site's main domain. The page is saved locally for that space across profiles. Avoid links with private sign-in codes.

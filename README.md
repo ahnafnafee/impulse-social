@@ -70,6 +70,7 @@ Pinterest, Threads, TikTok, Tumblr, and Messenger are experimental. Signed-in be
 ## Features
 
 - [Choose filters per site](docs/user-guide.md#choose-what-to-hide) for feeds, short videos, sponsored posts, comments, and autoplay.
+- [Use Reader](docs/user-guide.md#reader-on-android) for a native text feed from your current account, then open posts and videos on the original site.
 - [Watch YouTube in picture-in-picture](docs/user-guide.md#youtube) on Android, listen in the background and filter player ads on your device.
 - [Customize Facebook](docs/user-guide.md#facebook) down to individual tabs and Reels rows, or [tune Threads](docs/user-guide.md#threads) to hide trending topics and confirm reposts.
 - [Adjust Messenger](docs/user-guide.md#messenger) to hide stories and sponsored messages or stop autoplay.

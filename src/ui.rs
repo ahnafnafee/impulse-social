@@ -840,6 +840,7 @@ fn preset_options(f: &crate::Options, k: usize) -> crate::Options {
     next.auto_pip = f.auto_pip;
     next.start_path.clone_from(&f.start_path);
     next.website_colors = f.website_colors;
+    next.reader = f.reader;
     next.muted = f.muted.clone();
     next.custom = f.custom.clone();
     if k == 0 {
@@ -1181,6 +1182,25 @@ fn filters(s: &State) -> El {
             )
             .child(line(CHEVRON_RIGHT, pine())),
         );
+    #[cfg(target_os = "android")]
+    let panel = if site < 8 {
+        panel
+            .child(heading("Feed layout"))
+            .child(row().w_full().gap(5.).children(
+                ["Website", "Reader"].into_iter().enumerate().map(|(i, name)| {
+                    let reader = i == 1;
+                    choice(format!("layout-{i}"), name, f.reader == reader).on_press(
+                        move |s: &mut State| {
+                            s.filters[site].reader = reader;
+                            s.save();
+                        },
+                    )
+                }),
+            ))
+            .child(label("Reader shows a text list of posts. Open a post to use the website.", 14., 450., sub()).w_full().wrap())
+    } else {
+        panel
+    };
     #[cfg(target_os = "android")]
     let panel = panel.child(heading("Website colors")).child(
         row().w_full().gap(5.).children(
@@ -2052,6 +2072,7 @@ mod tests {
         let f = &mut state.filters[3];
         f.landing = 3;
         f.website_colors = 2;
+        f.reader = true;
         f.paused = true;
         f.custom = ".banner".into();
         f.muted = "@example".into();
@@ -2064,6 +2085,7 @@ mod tests {
         let expected = crate::Options {
             landing: 3,
             website_colors: 2,
+            reader: true,
             custom: ".banner".into(),
             muted: "@example".into(),
             ..Default::default()

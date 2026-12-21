@@ -94,6 +94,7 @@ class MainActivity : RuneActivity() {
         val tmp = File(filesDir, "session.done.tmp")
         val result = org.json.JSONObject().put("elapsed", elapsed.coerceAtLeast(0L))
         if (data?.hasExtra("ads") == true) result.put("ads", data.getBooleanExtra("ads", false))
+        if (data?.hasExtra("reader") == true) result.put("reader", data.getBooleanExtra("reader", false))
         tmp.writeText(result.toString())
         Os.rename(tmp.path, File(filesDir, "session.done").path)
         startedAt = 0L

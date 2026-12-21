@@ -23,6 +23,7 @@ type Child = PathBuf;
 struct BrowserResult {
     elapsed: u64,
     ads: Option<bool>,
+    reader: Option<bool>,
 }
 
 // Keep muted phrases and custom rules out of process listings. Closing stdin
@@ -53,6 +54,7 @@ const HOME: usize = 4;
 struct Options {
     pub paused: bool,
     pub website_colors: usize,
+    reader: bool,
     pub landing: usize,
     pub start_path: String,
     pub advanced: BTreeSet<String>,
@@ -78,6 +80,7 @@ impl Default for Options {
         Self {
             paused: false,
             website_colors: 0,
+            reader: false,
             landing: HOME,
             start_path: String::new(),
             advanced: BTreeSet::new(),
@@ -459,6 +462,9 @@ impl State {
         if let Some(enabled) = result.ads {
             self.filters[self.selected].ads = enabled;
         }
+        if let Some(enabled) = result.reader {
+            self.filters[self.selected].reader = enabled;
+        }
         result.elapsed
     }
     fn stop(&mut self) {
@@ -584,6 +590,18 @@ fn spec() -> rune::AppSpec<State> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reader_is_opt_in_and_persists_only_in_the_selected_space() {
+        let mut state = State::default();
+        state.selected = 2;
+        assert!(!serde_json::from_str::<Options>("{}").unwrap().reader);
+        state.apply_browser_result(serde_json::from_str(r#"{"elapsed":7,"reader":true}"#).unwrap());
+        state.apply_browser_result(serde_json::from_str(r#"{"elapsed":0}"#).unwrap());
+        assert!(state.filters[2].reader);
+        assert!(!state.filters[1].reader);
+        assert!(state.filters[2].ads);
+    }
+
     #[test]
     fn shield_changes_only_adblock_in_the_active_space() {
         let mut state = State::default();

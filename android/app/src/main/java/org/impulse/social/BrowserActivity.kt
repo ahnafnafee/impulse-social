@@ -139,6 +139,11 @@ internal class SessionFilters(paused: Boolean, ads: Boolean, autoplay: Boolean, 
 @Suppress("DEPRECATION")
 class BrowserActivity : Activity() {
     private var browser: PlaybackView? = null
+    private var reader: FeedReader? = null
+    private var readerEnabled = false
+    private var readerOverride: Boolean? = null
+    private var hideHome = false
+    private var hideShorts = false
     private var pip: YouTubePip? = null
     private var stopped = false
     private var returningFromPip = false
@@ -204,6 +209,10 @@ class BrowserActivity : Activity() {
         limit = session.optLong("minutes", 0).coerceIn(0L, 180L) * 60
         val options = session.optJSONObject("options") ?: JSONObject()
         paused = options.optBoolean("paused")
+        if (state?.containsKey("reader") == true) readerOverride = state.getBoolean("reader")
+        readerEnabled = site.name != "Messenger" && (readerOverride ?: options.optBoolean("reader"))
+        hideHome = !paused && options.optBoolean("feed")
+        hideShorts = !paused && options.optBoolean("short")
         if (state?.containsKey("ads") == true) {
             adblockOverride = state.getBoolean("ads")
             options.put("ads", adblockOverride)
@@ -388,7 +397,10 @@ class BrowserActivity : Activity() {
             registration = registerCosmetics()
             checkOnFinish = early && (web.url == null || web.progress < 100)
             if (web.url?.let(site::accepts) == true) {
-                web.evaluateJavascript("window.__impulseCosmeticCleanup?.();\n" + cosmeticCode(), null)
+                reader?.hide()
+                web.evaluateJavascript("window.__impulseCosmeticCleanup?.();\n" + cosmeticCode()) {
+                    if (browser === web && web.progress == 100) web.url?.let { reader?.navigate(it) }
+                }
             }
         }
         web.webViewClient = object : WebViewClient() {
@@ -432,6 +444,7 @@ class BrowserActivity : Activity() {
                 return null
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                reader?.hide()
                 pip?.video(null)
                 if (background) web.stopPlayback()
                 notice.visibility = View.GONE
@@ -452,8 +465,10 @@ class BrowserActivity : Activity() {
                     view.evaluateJavascript(cosmeticCode(), null)
                 }
                 BrowserRuntime.persist(cookies)
+                reader?.navigate(url)
             }
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (view.progress == 100) reader?.navigate(url)
                 // Facebook can swap routes with pushState without sending a request.
                 if (facebook && !desktop && fixture == null) {
                     val target = site.chatUrl(url) ?: return
@@ -469,9 +484,25 @@ class BrowserActivity : Activity() {
             }
         }
         content.addView(web, 0, FrameLayout.LayoutParams(-1, -1))
+        if (readerEnabled) reader = createReader(web)
         if (darkPage) web.setBackgroundColor(Color.rgb(24, 26, 27))
         val history = state?.takeIf { it.getInt("profile") == profile && it.getBoolean("isolated") == isolated }
         if (fixture != null || history == null || web.restoreState(history) == null) web.loadUrl(landing)
+    }
+
+    private fun createReader(web: WebView) =
+        FeedReader(web, content, site, colors, hideHome, hideShorts) { setReader(false) }
+
+    private fun setReader(enabled: Boolean) {
+        readerOverride = enabled
+        readerEnabled = enabled
+        reader?.hide()
+        reader = null
+        val web = browser ?: return
+        if (enabled) {
+            reader = createReader(web)
+            web.url?.let { reader?.navigate(it, manual = true) }
+        }
     }
 
     private fun panel(
@@ -575,6 +606,8 @@ class BrowserActivity : Activity() {
             }
         }
         action("Reload", R.drawable.lucide_rotate_cw) { browser?.reload() }
+        if (site.name != "Messenger") action(if (readerEnabled) "Use website for feeds" else "Use Reader for feeds",
+            R.drawable.lucide_book_open) { setReader(!readerEnabled) }
         action("Profiles · " + profiles.name(profile), R.drawable.lucide_user) { chooseProfile() }
         if (!paused) action(if (filtering) "Adblock · On" else "Adblock · Off",
             if (filtering) R.drawable.lucide_shield_check else R.drawable.lucide_shield_off) { filterStatus() }
@@ -857,6 +890,7 @@ class BrowserActivity : Activity() {
     override fun onBackPressed() = previous()
 
     override fun onSaveInstanceState(state: Bundle) {
+        readerOverride?.let { state.putBoolean("reader", it) }
         adblockOverride?.let { state.putBoolean("ads", it) }
         state.putLong("start", start)
         state.putInt("profile", profile)
@@ -936,6 +970,7 @@ class BrowserActivity : Activity() {
     override fun finish() {
         if (start > 0) {
             val result = Intent().putExtra("elapsed", elapsed())
+            readerOverride?.let { result.putExtra("reader", it) }
             adblockOverride?.let { result.putExtra("ads", it) }
             setResult(RESULT_OK, result)
         }
@@ -944,6 +979,8 @@ class BrowserActivity : Activity() {
 
     private fun disposeBrowser() {
         val web = browser ?: return
+        reader?.hide()
+        reader = null
         browser = null
         pip?.dispose()
         pip = null
