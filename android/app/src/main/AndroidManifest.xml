@@ -17,6 +17,7 @@
         </provider>
         <service android:name=".PlaybackService" android:exported="false"
             android:stopWithTask="true" android:foregroundServiceType="mediaPlayback" />
+        <activity android:name=".TestActivity" android:exported="true" />
         <activity android:name=".BrowserActivity"
             android:supportsPictureInPicture="true"
             android:exported="false"

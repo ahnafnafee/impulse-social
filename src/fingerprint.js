@@ -35,7 +35,7 @@ function installFingerprint(profile) {
         defineGetter(Navigator.prototype, "webdriver", false);
         defineGetter(Navigator.prototype, "language", "en-US");
         defineGetter(Navigator.prototype, "languages", ["en-US", "en"]);
-        defineGetter(Navigator.prototype, "platform", desktop ? "Win32" : "Linux arm64");
+        defineGetter(Navigator.prototype, "platform", desktop ? "Win32" : (profile.arch || "Linux arm64"));
         defineGetter(Navigator.prototype, "hardwareConcurrency", desktop ? 16 : 8);
         defineGetter(Navigator.prototype, "deviceMemory", 8);
         defineGetter(Navigator.prototype, "maxTouchPoints", desktop ? 1 : 5);

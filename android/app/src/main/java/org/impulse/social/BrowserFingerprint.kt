@@ -91,6 +91,7 @@ internal object BrowserFingerprint {
      */
     fun documentStartScript(profile: Profile, desktop: Boolean, screenWidth: Int, screenHeight: Int, fingerprintJs: String): String =
         "($fingerprintJs)({\"chromeMajor\":${profile.chromeMajor},\"desktop\":$desktop,\"brand\":\"Google Chrome\"," +
+            "\"arch\":\"${if ((Build.SUPPORTED_ABIS?.firstOrNull() ?: "").startsWith("x86")) "Linux x86_64" else "Linux arm64"}\"," +
             "\"screenWidth\":${if (desktop) 1920 else screenWidth},\"screenHeight\":${if (desktop) 1080 else screenHeight}})"
 
     /** Browser-like headers for native (non-WebView) API requests. */
