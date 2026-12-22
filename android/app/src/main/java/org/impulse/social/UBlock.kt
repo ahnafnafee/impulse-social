@@ -166,6 +166,8 @@ internal object UBlock {
                         conn.instanceFollowRedirects = false
                         conn.connectTimeout = 8_000
                         conn.readTimeout = 15_000
+                        BrowserFingerprint.applyTo(conn, BrowserFingerprint.currentProfile,
+                            "text/plain,*/*;q=0.9", "https://ublockorigin.github.io/")
                         if (!force && file.baseFile.exists()) conn.ifModifiedSince = file.baseFile.lastModified()
                         if (conn.responseCode != 304) {
                             check(conn.responseCode == 200)

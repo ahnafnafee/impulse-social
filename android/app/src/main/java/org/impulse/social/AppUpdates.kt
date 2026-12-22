@@ -200,6 +200,10 @@ internal class AppUpdates(private val activity: Activity) {
             connection.connectTimeout = 12_000
             connection.readTimeout = 30_000
             connection.useCaches = false
+            // Honest API client identity, not a browser masquerade.
+            connection.setRequestProperty("User-Agent", BrowserFingerprint.apiUserAgent())
+            connection.setRequestProperty("Accept", "application/json, application/octet-stream")
+            connection.setRequestProperty("Accept-Language", BrowserFingerprint.ACCEPT_LANGUAGE)
             check(connection.responseCode == 200)
             connection.inputStream.use(use)
         } finally {

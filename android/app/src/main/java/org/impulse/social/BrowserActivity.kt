@@ -319,6 +319,11 @@ class BrowserActivity : Activity() {
         val nativeGray = filters.enabled && options.optBoolean("gray") &&
             Build.VERSION.SDK_INT >= 31 && content.isHardwareAccelerated
         val facebook = site.name == "Facebook"
+        // One form factor for the whole session: mobile sites get a mobile
+        // UA, viewport, touch and screen; chat/desktop sites get a desktop
+        // UA, viewport, mouse and 1920x1080 screen. The fingerprint script
+        // and the WebView settings below must agree with the UA.
+        val initialDesktop = chat != null || site.name == "Messenger" || state?.getBoolean("desktop") == true
         val script = if (filters.enabled || darkPage || facebook || background || supportsPip || site.supportsReader) {
             val bundle = BrowserRuntime.assets(this)
             options.put("controls", bundle.controlsFor(site.name))
@@ -369,6 +374,15 @@ class BrowserActivity : Activity() {
         val webContext = if (darkPage && site.name == "Reddit")
             ContextThemeWrapper(this, android.R.style.Theme_Material_NoActionBar) else this
         val web = PlaybackView(webContext)
+        // Capture the engine's own UA before overriding it; the fingerprint
+        // follows the installed System WebView on every launch.
+        val fingerprintProfile = BrowserFingerprint.fromWebViewUserAgent(web.settings.userAgentString)
+        // Fingerprint first, filters second: both run at document start, in
+        // this order, before any site script sees the page.
+        val earlyScript = if (script.isNotEmpty()) BrowserFingerprint.documentStartScript(
+            fingerprintProfile, initialDesktop,
+            resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels,
+            BrowserRuntime.assets(this).fingerprint) + script else ""
         if (nativeGray && Build.VERSION.SDK_INT >= 31) {
             // Desaturate the composited viewport. A backdrop-filter over the page
             // forces Chromium to sample every scrolled pixel behind the overlay.
@@ -387,8 +401,10 @@ class BrowserActivity : Activity() {
         }
         if (supportsPip) pip = YouTubePip(this, web, options.optBoolean("auto_pip", true))
         if (background || supportsPip) web.bindPlayback(background, pip)
-        val mobileAgent = web.settings.userAgentString
-        var desktop = false
+        // Apply the chosen form factor before the first navigation.
+        BrowserFingerprint.applyTo(web, initialDesktop)
+        BrowserFingerprint.acceptCookies(cookies, web)
+        var desktop = initialDesktop
         fun setDesktop(enabled: Boolean) {
             if (desktop == enabled) return
             desktop = enabled
@@ -398,13 +414,10 @@ class BrowserActivity : Activity() {
                 setSupportZoom(true)
                 builtInZoomControls = enabled
                 displayZoomControls = false
-                userAgentString = if (enabled) desktopAgent(mobileAgent) else mobileAgent
+                userAgentString = BrowserFingerprint.userAgent(enabled, fingerprintProfile)
             }
         }
-        setDesktop(chat != null || site.name == "Messenger" || state?.getBoolean("desktop") == true)
         web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -419,8 +432,8 @@ class BrowserActivity : Activity() {
             }
         }
         web.setDownloadListener { _, _, _, _, _ -> toast("Downloads are off in this browser.") }
-        val early = script.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        if (early) WebViewCompat.addDocumentStartJavaScript(web, script, site.origins)
+        val early = earlyScript.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (early) WebViewCompat.addDocumentStartJavaScript(web, earlyScript, site.origins)
         fun cosmeticCode(): String {
             val code = blocker?.cosmeticScript.orEmpty()
             if (code.isEmpty()) return ""
@@ -500,11 +513,11 @@ class BrowserActivity : Activity() {
                 }
                 titleView.text = Uri.parse(url).host?.removePrefix("www.")
                 blocker?.origin = url
-                if (script.isNotEmpty() && !early) view.evaluateJavascript(script + "\n" + cosmeticCode(), null)
+                if (earlyScript.isNotEmpty() && !early) view.evaluateJavascript(earlyScript + "\n" + cosmeticCode(), null)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 if (!site.accepts(url)) return
-                if (script.isNotEmpty() && !early) view.evaluateJavascript(script + "\n" + cosmeticCode(), null)
+                if (earlyScript.isNotEmpty() && !early) view.evaluateJavascript(earlyScript + "\n" + cosmeticCode(), null)
                 if (checkOnFinish) {
                     checkOnFinish = false
                     view.evaluateJavascript(cosmeticCode(), null)

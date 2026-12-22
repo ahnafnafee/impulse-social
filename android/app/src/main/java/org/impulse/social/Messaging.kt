@@ -33,10 +33,8 @@ internal fun Site.chatUrl(raw: String): String? {
     return INBOX + suffix + (uri.rawQuery?.let { "?$it" } ?: "") + (uri.rawFragment?.let { "#$it" } ?: "")
 }
 
-internal fun desktopAgent(mobile: String): String {
-    val chrome = Regex("Chrome/[0-9.]+").find(mobile)?.value ?: "Chrome/130.0.0.0"
-    return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
-}
+internal fun desktopAgent(mobile: String): String =
+    BrowserFingerprint.desktopUserAgent(BrowserFingerprint.fromWebViewUserAgent(mobile))
 
 // Mobile Facebook also opens the native Messenger app from buttons without an href.
 internal const val FACEBOOK_LINKS = """

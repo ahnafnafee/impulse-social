@@ -18,6 +18,7 @@ internal object BrowserRuntime {
 
     class Assets(private val context: Context) {
         private fun read(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
+        val fingerprint = read("fingerprint.js")
         val source = read("filter.js")
         val reader by lazy { read("reader.js") }
         val readerPlayer by lazy { read("reader-player.js") }

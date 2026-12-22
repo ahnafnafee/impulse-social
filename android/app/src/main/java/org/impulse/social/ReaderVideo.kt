@@ -105,6 +105,15 @@ internal fun readerHttpClient(site: String, source: URI, allowed: (String) -> Bo
         val request = okhttp3.Request.Builder()
         original.header("Range")?.let { request.header("Range", it) }
         request.header("Accept-Encoding", "identity")
+        // Match the WebView's mobile form factor so CDN servers see one
+        // browser, not a bare OkHttp client.
+        request.header("User-Agent", BrowserFingerprint.mobileUserAgent(BrowserFingerprint.currentProfile))
+        request.header("Accept", "*/*")
+        request.header("Accept-Language", BrowserFingerprint.ACCEPT_LANGUAGE)
+        request.header("Referer", "https://${source.host}/")
+        request.header("Sec-Fetch-Dest", "video")
+        request.header("Sec-Fetch-Mode", "no-cors")
+        request.header("Sec-Fetch-Site", "cross-site")
         var url = original.url
         for (hop in 0..5) {
             if (!readerStreamAllowed(site, source, url.toString(), allowed)) throw IOException("Blocked media request")
@@ -305,14 +314,12 @@ internal class ReaderVideo(
             }
             profile.webStorage.deleteAllData()
             profile.cookieManager.setAcceptThirdPartyCookies(view, false)
+            BrowserFingerprint.applyTo(view, desktop = false)
             view.settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 allowFileAccess = false
                 allowContentAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                mediaPlaybackRequiresUserGesture = false
                 setSupportMultipleWindows(true)
             }
             view.setBackgroundColor(Color.BLACK)

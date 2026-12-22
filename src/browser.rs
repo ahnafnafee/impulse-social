@@ -10,6 +10,61 @@ use tao::{
 use url::Url;
 use wry::{NewWindowResponse, WebContext, WebViewBuilder};
 
+// One Chromium build, one Windows desktop. The native UA, the Client Hints
+// and the JS navigator/screen reports all derive from the installed WebView2
+// runtime version, so an upstream WebView2 update refreshes the fingerprint
+// on the next launch instead of leaving a stale, mismatched one behind.
+struct DesktopFingerprint {
+    chrome_major: u32,
+    chrome_full: String,
+    edge_full: String,
+}
+
+impl DesktopFingerprint {
+    fn detect() -> Self {
+        wry::webview_version()
+            .ok()
+            .and_then(|v| Self::from_version(&v))
+            .unwrap_or_else(Self::fallback)
+    }
+
+    fn from_version(version: &str) -> Option<Self> {
+        let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+        let major = parts.next()??;
+        let minor = parts.next()??;
+        let build = parts.next()??;
+        let patch = parts.next()??;
+        Some(Self {
+            chrome_major: major,
+            chrome_full: format!("{major}.{minor}.{build}.{patch}"),
+            edge_full: format!("{major}.{minor}.{build}.{patch}"),
+        })
+    }
+
+    fn fallback() -> Self {
+        Self {
+            chrome_major: 131,
+            chrome_full: "131.0.6774.70".into(),
+            edge_full: "131.0.2903.86".into(),
+        }
+    }
+
+    fn user_agent(&self) -> String {
+        format!(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+             (KHTML, like Gecko) Chrome/{} Safari/537.36 Edg/{}",
+            self.chrome_full, self.edge_full
+        )
+    }
+
+    fn profile_json(&self) -> String {
+        format!(
+            r#"{{"chromeMajor":{},"desktop":true,"brand":"Microsoft Edge","screenWidth":1920,"screenHeight":1080}}"#,
+            self.chrome_major
+        )
+    }
+}
+
 struct Site {
     name: &'static str,
     destinations: &'static [&'static str],
@@ -205,10 +260,13 @@ pub fn run(site: usize, options: crate::Options, minutes: u32) -> ! {
     options["site"] = destination.name.into();
     // A custom page can itself be hidden by filters. Keep the shield exit safe.
     options["home"] = preset.into();
+    let fingerprint = DesktopFingerprint::detect();
     let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_user_agent(fingerprint.user_agent())
         .with_navigation_handler(move |raw| destination.accepts(&raw))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_download_started_handler(|_, _| false)
+        .with_initialization_script(format!("({})({});", include_str!("fingerprint.js"), fingerprint.profile_json()))
         .with_initialization_script(format!("({})({options});", include_str!("filter.js")))
         .with_url(home)
         .build(&window)
@@ -282,6 +340,30 @@ mod tests {
         assert!(threads.accepts("https://www.threads.net/search"));
         assert!(threads.accepts("https://threads.net/activity"));
         assert!(SITES[8].accepts("https://www.facebook.com/messages/t/42"));
+    }
+
+    #[test]
+    fn fingerprint_matches_the_user_agent() {
+        // The JS Client Hints must claim the same Chromium major as the
+        // native UA, or the two fingerprints contradict each other.
+        let fingerprint = DesktopFingerprint::from_version("131.0.2903.86").unwrap();
+        assert!(fingerprint.user_agent().contains("Chrome/131."));
+        assert!(fingerprint.user_agent().contains("Edg/131."));
+        assert!(fingerprint.user_agent().contains("Windows NT 10.0"));
+        assert!(fingerprint.profile_json().contains(r#""chromeMajor":131"#));
+        assert!(fingerprint.profile_json().contains(r#""desktop":true"#));
+        assert!(fingerprint.profile_json().contains(r#""brand":"Microsoft Edge""#));
+    }
+
+    #[test]
+    fn fingerprint_tracks_upstream_runtime_versions() {
+        let fingerprint = DesktopFingerprint::from_version("142.0.3595.94").unwrap();
+        assert_eq!(fingerprint.chrome_major, 142);
+        assert!(fingerprint.user_agent().contains("Chrome/142.0.3595.94"));
+        assert!(fingerprint.user_agent().contains("Edg/142.0.3595.94"));
+        assert!(fingerprint.profile_json().contains(r#""chromeMajor":142"#));
+        assert!(DesktopFingerprint::from_version("131").is_none());
+        assert_eq!(DesktopFingerprint::fallback().chrome_major, 131);
     }
 
     #[test]

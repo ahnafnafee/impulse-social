@@ -98,7 +98,7 @@ internal fun readerImageSample(width: Int, height: Int, animated: Boolean = fals
     return sample
 }
 
-private fun downloadImage(url: URL): ByteArray? {
+private fun downloadImage(url: URL, referer: String): ByteArray? {
     // Never borrow the WebView profile or participate in a process-wide cookie jar.
     if (CookieHandler.getDefault() != null) return null
     val connection = url.openConnection() as HttpsURLConnection
@@ -107,7 +107,8 @@ private fun downloadImage(url: URL): ByteArray? {
         connection.useCaches = false
         connection.connectTimeout = 5_000
         connection.readTimeout = 5_000
-        connection.setRequestProperty("Accept", "image/gif,image/webp,image/jpeg,image/png")
+        BrowserFingerprint.applyTo(connection, BrowserFingerprint.currentProfile,
+            "image/gif,image/webp,image/jpeg,image/png", referer)
         if (connection.responseCode != 200) return null
         val mime = connection.contentType?.substringBefore(';')?.trim()?.lowercase() ?: return null
         if (!mime.startsWith("image/")) return null
@@ -227,7 +228,7 @@ internal class ReaderMedia(private val site: Site, private val allowed: (String)
         return try {
             if (cached == null && !allowed(target.toExternalForm())) return null
             if (binding.task?.isCancelled != false) return null
-            val bytes = cached?.bytes ?: downloadImage(target) ?: return null
+            val bytes = cached?.bytes ?: downloadImage(target, "https://${site.hosts.first()}/") ?: return null
             if (binding.task?.isCancelled != false) return null
             val drawable = decodeImage(resources, bytes) ?: return null
             val entry = when (drawable) {

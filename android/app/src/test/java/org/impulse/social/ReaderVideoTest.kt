@@ -80,7 +80,8 @@ class ReaderVideoTest {
         for (next in requests) {
             assertNull(next.header("Cookie"))
             assertNull(next.header("Authorization"))
-            assertNull(next.header("Referer"))
+            // Only the source host's own Referer is added; the page's Referer is not forwarded.
+            assertEquals("https://v.redd.it/", next.header("Referer"))
             assertEquals("bytes=100-199", next.header("Range"))
         }
     }
